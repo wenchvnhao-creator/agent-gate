@@ -10,7 +10,7 @@ import { createServer } from 'node:http'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { adminGet, callTool, defaultTools, login, OWNER_ID, post, SECRET, startGate } from './helpers.mjs'
+import { adminGet, callTool, defaultTools, login, OWNER_ID, post, ROOT, SECRET, startGate } from './helpers.mjs'
 
 const PRECHECK_ALWAYS_OK =
   "import json,sys;d=json.load(open(sys.argv[1]));print('hits='+str(sum(1 for x in d['items'] if ' ' in x['name'])))"
@@ -394,4 +394,22 @@ test('非法 JSON 请求体返回 400 而不是 500', async (t) => {
   assert.equal(res.status, 400)
   const body = await res.json()
   assert.match(body.error, /合法 JSON/)
+})
+
+
+test('默认 config/tools.json：相对路径适配器可完成审批与受控执行（AGENT_GATE_WORKDIR）', async (t) => {
+  const gate = await startGate({ toolsFile: join(ROOT, 'config', 'tools.json') })
+  t.after(() => gate.cleanup())
+  const held = await callTool(gate, 'db.execute', {
+    sql: "UPDATE users SET status='demo' WHERE id = 1",
+    ticket_id: 'DEMO-1',
+  })
+  assert.equal(held.payload.action, 'ask')
+  assert.equal(held.payload.execution_mode, 'auto')
+  const bob = await login(gate, 'bob', 'bob-password-123')
+  const approved = await post(gate, `/approvals/${held.payload.request_id}/approve`, {}, bob.token)
+  assert.equal(approved.status, 200, JSON.stringify(approved.body).slice(0, 300))
+  assert.equal(approved.body.execution.ok, true)
+  assert.equal(approved.body.execution.status, 'closed')
+  assert.equal(approved.body.execution.exitCode, 0)
 })

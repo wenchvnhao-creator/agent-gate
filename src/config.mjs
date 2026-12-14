@@ -39,6 +39,9 @@ export function loadConfig(overrides = {}) {
     webhookUrl: env('AGENT_GATE_WEBHOOK_URL', ''),
     webhookTimeoutMs: Number(env('AGENT_GATE_WEBHOOK_TIMEOUT_MS', '5000')),
     execEnvFile: env('AGENT_GATE_EXEC_ENV_FILE', ''),
+    // 下游工具与预检/备份/回读命令的工作目录：默认 agent-gate 根目录，
+    // 这样 config/tools.json 里的相对路径（adapters/...）能正确解析。
+    workDir: resolve(env('AGENT_GATE_WORKDIR', ROOT)),
     execEnv: {},
     ...overrides,
   }

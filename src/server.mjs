@@ -300,6 +300,7 @@ export function createGateServer(ctx) {
       if (req.method === 'GET' && path === '/healthz') {
         return sendJson(res, 200, {
           ok: true,
+          version: ctx.version || '',
           policy_ready: policy.ready,
           policy_error: policy.error || '',
           rules_version: policy.rulesVersion,

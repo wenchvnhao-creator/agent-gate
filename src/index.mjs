@@ -2,14 +2,14 @@
  * 启动入口：装配 store / registry / policy，播种 Agent 身份，然后起 HTTP 网关。
  */
 import { existsSync, readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 
 import { assertReady, loadConfig, loadExecEnv } from './config.mjs'
 import { loadPolicy } from './policy.mjs'
 import { Registry } from './registry.mjs'
 import { createGateServer } from './server.mjs'
 import { Store } from './store.mjs'
-
-const VERSION = '0.2.0'
+import { VERSION } from './version.mjs'
 
 function seedAgents(store, file) {
   if (!existsSync(file)) {
@@ -96,11 +96,17 @@ export async function start(overrides = {}) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// 用 pathToFileURL 比较：路径含中文/空格时 import.meta.url 是百分号编码的，
+// 直接拼 `file://${argv[1]}` 会永远不相等（CLI 入口静默不执行）。
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.includes('--version') || process.argv.includes('-v')) {
+    process.stdout.write(`agent-gate ${VERSION}\n`)
+    process.exit(0)
+  }
   start()
     .then((gate) => {
       process.stderr.write(
-        `[agent-gate] 监听 ${gate.url}｜Agent ${gate.seeded} 个｜审批人 ${gate.approvers} 个｜` +
+        `[agent-gate] v${VERSION} 监听 ${gate.url}｜Agent ${gate.seeded} 个｜审批人 ${gate.approvers} 个｜` +
           `规则 ${gate.ctx.policy.rulesVersion}｜` +
           `工具 ${gate.ctx.registry.names().length} 个｜策略 ${gate.ctx.policy.ready ? '就绪' : '故障（fail-closed）'}\n`,
       )

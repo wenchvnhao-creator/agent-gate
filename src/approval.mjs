@@ -79,7 +79,7 @@ export async function holdForApproval({ cfg, store, registry, agent, tool, args,
     by: agent.name || agent.id,
     commandArgv: downstream,
     logDir: reserved.__log_dir,
-    cwd: cfg.receiptCwd,
+    cwd: cfg.workDir || cfg.receiptCwd,
   })
 
   if (!planResult.payload) {

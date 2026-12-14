@@ -65,6 +65,7 @@ export function buildRunArgv({ cfg, registry, request, reserved, actorId, expect
     '--rollback', plan.rollback || '',
     '--scope', plan.scope || 'record-only',
     '--by', actorId,
+    '--cwd', cfg.workDir || cfg.receiptCwd,
   ]
   if (args.ticket_id) argv.push('--ticket-id', String(args.ticket_id))
   if (plan.precheck) argv.push('--precheck', quoteArgv(plan.precheck))

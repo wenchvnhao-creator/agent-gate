@@ -1,0 +1,87 @@
+# 变更记录
+
+本文件记录 `agent-gate` 的版本变更，版本遵循 [SemVer](https://semver.org/lang/zh-CN/)：
+**MAJOR** 不兼容的协议/数据模型变更；**MINOR** 向后兼容的新能力（新页面、新执行方式等）；
+**PATCH** 向后兼容的问题修复与安全补丁。
+
+- 版本号**单一事实源**是 `package.json`（源码通过 `src/version.mjs` 读取，不重复硬编码）；
+- 运行时可见：`node src/index.mjs --version`、`GET /healthz` 的 `version`、MCP `initialize` 的 `serverInfo.version`；
+- 每次发布：更新本文件顶部 + `package.json` → 全量测试 → 打注释标签 `vX.Y.Z` → `npm run version:check`。
+- 说明：本文件自 v0.2.0 起补录，v0.1.0 / v0.1.1 条目为按 git 提交追溯整理。
+
+## v0.2.0（2026-12-14）· M3：极简治理控制台
+
+### 新增
+
+- **治理控制台**（服务端渲染 HTML，零前端框架，挂在 `/ui/*`，与 JSON API 分离）：
+  - `/ui/approvals`：审批收件箱——参数摘要、命中/期望、倒计时；临近过期与已过期弹窗；一键重新申请；
+  - `/ui/approvals/:id`：审批详情——工具参数、影响预览（含真正要执行的命令）、批准/拒绝/确认/执行；
+  - `/ui/audit`：证据与审计流——检索、哈希链校验、事件表；
+  - `/ui/rollback` 与 `/ui/rollback/:id`：回滚与版本管理——备份/回执版本、回滚步骤与命令模板、
+    二次确认下载回滚包、人工回滚留痕（**不自动回滚**）；
+  - `/ui/policies`：策略与 Agent 管理——切 `dry-run ↔ enforce`（二次确认 + 近 7 天「本会拦截」统计）、
+    `allow-hosts`、`protected-paths`、Agent 令牌（只显示一次）、按工具配置执行方式与 TTL。
+- 控制台安全：HttpOnly + SameSite=Lax Cookie 会话；CSRF 双重提交；全量 `esc()` 转义 + CSP；
+  管理员会话不能代批；审批人/管理员独立登录。
+- 策略模式优先级：`AGENT_GATE_POLICY_MODE`（显式环境变量）> `guardrail-kit/state/mode.json`
+  （控制台切换）> 默认 `enforce`。
+- 审批方案写入「真正要执行的命令」（`receipt plan -- 下游 argv`）；审批详情展示工具参数。
+- 版本管理：`src/version.mjs` 读取 `package.json`；`--version`；`/healthz.version`；`npm run version:check`。
+
+### 修复
+
+- `manual` / `dual` 模式下「执行变更」表单 `action` 为空的问题（参数名 `executeAction` → `action`）；
+- `receipt plan` 日志目录按网关隔离，消除并发时共享日志覆写导致的偶发「预检未报告命中数」；
+- CLI 入口守卫改用 `pathToFileURL` 比较，修复路径含中文/空格时 `node src/index.mjs` 静默不启动；
+- 收件箱页透传 `flash` 消息；
+- 新增 `AGENT_GATE_WORKDIR`（默认 agent-gate 根目录）：修复默认 `config/tools.json` 中相对路径适配器
+  （`adapters/*.py`）在 receipt 工作目录下解析失败的问题，`receipt plan/run` 与 allow 转发统一以该目录为 `--cwd`；
+- `config/approvers.json` 加入 `.gitignore`（含口令，不得入库）。
+
+### 测试
+
+- 46 → **62 条**（M3 端到端 11 + 版本一致性/CLI 4 + 默认配置相对路径回归 1）。
+
+## v0.1.1（2026-12-14）· M2：审批闭环与受控执行（含 M2.1 审计补丁）
+
+### 新增
+
+- **审批状态机**：`pending → approved / rejected / expired → executed`；
+- **四眼原则**：审批人、确认人、执行人都不得是 Agent 的 `owner_id`；
+- **审批人身份**：简单账号 + 口令（scrypt + 每账号独立盐）+ 会话；
+- **一次性执行令牌**：绑定 `request_id` + `command_sha256` + TTL，防重放/篡改/过期；
+- **受控执行**：服务端调用 `receipt run --execute --json`，生产凭据只来自 `AGENT_GATE_EXEC_ENV_FILE`；
+- **执行方式三选一**（按工具配置，默认 `auto`）：`auto` 批准即执行 / `manual` 手动触发 / `dual` 审批 + 双人确认；
+- **TTL 按工具可配置**；过期不可批准、一键重新申请（不自动延期）、临近过期提示字段；
+- **回滚数据层**：备份版本 + 回执版本 + 回滚包；**不自动回滚**；回滚留痕接口；
+- **通用 Webhook** 通知（失败只记审计，不阻塞主流程）；
+- **命令指纹**覆盖工具/参数/下游 argv/预检/预览/备份/回读/备份路径/回滚/范围，审批与执行两次比对。
+
+### 修复（M2.1）
+
+- `expect_hits: auto` 时锁定审批方案的 `observed_hits` 传 `--expect-hits`，审批后数据漂移即拒绝（TOCTOU）；
+- 受控执行后调用 `receipt show --html` 生成单文件 HTML 回执并记入 `receipt_versions.html_path`；
+- 非法 JSON 请求体返回 400（原为 500）；
+- 补充托管凭据确实注入子进程的测试。
+
+### 测试
+
+- 28 → **46 条**（M2 端到端 12 + 补丁 5 + 单元 11）。
+
+## v0.1.0（2026-12-14）· M1：MCP 安全网关 MVP
+
+### 新增
+
+- 新建独立仓库 `agent-gate`（Node 22 ESM + 内建 `node:sqlite`，零第三方依赖）；
+- **Agent Token 鉴权**（入库只存 sha256）、绑定 `owner_id`、停用即失效；
+- **策略复用** guardrail-kit 规则与状态；网关默认 `enforce`，内核/规则故障 fail-closed；
+- **三路路由**：`allow` 转发下游（argv 逐元素、不过 shell）+ 审计；`deny` 拦截 + 可行动理由；
+  `ask` → `receipt plan --json` 影响预览 → `pending` 审批单（绑定 `command_sha256` + TTL）；
+- **中心审计**：SQLite 只追加（数据库层触发器禁 UPDATE/DELETE）+ `prev_hash`/`hash` 哈希链 + 检索与校验；
+- 网关原生只读工具：`receipt_plan`、`gate_search_audit`、`gate_approval_status`、`gate_audit_verify`；
+- 反向用例：未知工具、缺 plan、plan 不可提交、跨 Agent 越权、参数越界、dry-run、内核故障；
+- `Dockerfile` + `docker-compose.yml`。
+
+### 测试
+
+- **28 条**（端到端 18 + 单元 10）。

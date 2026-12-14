@@ -141,7 +141,7 @@ export function createMcpHandler(ctx) {
         ticketId: args.ticket_id ? String(args.ticket_id) : '',
         by: agent.name || agent.id,
         logDir: join(dirname(cfg.db), 'logs'),
-        cwd: cfg.receiptCwd,
+        cwd: cfg.workDir || cfg.receiptCwd,
       })
       audit(agent, 'plan', { tool: name, payload: { ok: result.ok, exit_code: result.exitCode, path: args.out } })
       if (!result.payload) {
@@ -253,7 +253,7 @@ export function createMcpHandler(ctx) {
 
     // dry-run：只记审计，仍然放行（用于校准误伤）
     if (!verdict.enforced) {
-      const result = await execute(argv, { cwd: cfg.receiptCwd, timeoutMs: cfg.execTimeoutMs })
+      const result = await execute(argv, { cwd: cfg.workDir || cfg.receiptCwd, timeoutMs: cfg.execTimeoutMs })
       audit(agent, 'dry_run_forward', {
         tool: name,
         ruleId: verdict.ruleId,
@@ -322,7 +322,7 @@ export function createMcpHandler(ctx) {
     }
 
     // allow → 转发
-    const result = await execute(argv, { cwd: cfg.receiptCwd, timeoutMs: cfg.execTimeoutMs })
+    const result = await execute(argv, { cwd: cfg.workDir || cfg.receiptCwd, timeoutMs: cfg.execTimeoutMs })
     audit(agent, result.ok ? 'allow' : 'forward_failed', {
       tool: name,
       payload: { exit_code: result.exitCode, timed_out: result.timedOut, summary: verdict.summary },

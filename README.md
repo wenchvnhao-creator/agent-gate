@@ -116,8 +116,9 @@ node src/index.mjs
 健康检查与接入：
 
 ```bash
+node src/index.mjs --version          # agent-gate 0.2.0
 curl -s localhost:8787/healthz | jq
-# {"ok":true,"policy_ready":true,"rules_version":"k1.0.0","tools":["db.execute","fs.read"]}
+# {"ok":true,"version":"0.2.0","policy_ready":true,"rules_version":"k1.0.0","tools":["db.execute","fs.read"]}
 ```
 
 MCP 客户端（Claude Code / Cursor / DSH）配置：
@@ -164,6 +165,7 @@ docker compose up --build
 | `AGENT_GATE_DB` | `./data/agent-gate.sqlite` | 中心审计库（SQLite，WAL） |
 | `AGENT_GATE_ADMIN_TOKEN` | 空 | 管理面令牌；**不设置则 `/approvals`、`/audit` 一律 403** |
 | `AGENT_GATE_TOOLS_FILE` | `./config/tools.json` | 下游工具注册表 |
+| `AGENT_GATE_WORKDIR` | agent-gate 根目录 | 下游工具与预检/备份/回读命令的工作目录（相对路径的基准） |
 | `AGENT_GATE_AGENTS_FILE` | `./config/agents.json` | Agent 名单（令牌入库只存 sha256） |
 | `AGENT_GATE_POLICY_MODE` | 空 | `enforce` / `dry-run`；留空时跟随 `guardrail-kit/state/mode.json`（控制台切换），文件缺失默认 `enforce` |
 | `AGENT_GATE_APPROVERS_FILE` | `./config/approvers.json` | 审批人名单（口令 scrypt + 盐，只存散列） |
@@ -187,10 +189,39 @@ docker compose up --build
 
 ---
 
-## 九、测试
+## 九、版本管理
+
+### 当前版本
+
+| 组件 | 版本 | 标签 | 说明 |
+|---|---|---|---|
+| **agent-gate** | **v0.2.0** | `v0.2.0` | 本仓库：MCP 网关 + 审批闭环 + 受控执行 + 治理控制台 |
+| receipt | v1.0.1 | `v1.0.1` | 执行闸门与回执（依赖其 `run` / `plan` / `show --json` 契约与 `--html`） |
+| guardrail-kit | v0.1.8 | `v0.1.8` | 策略判定（依赖其规则表与 `setAuditSink`，需 ≥ v0.1.7） |
+
+**里程碑与版本对照**：M1 → `v0.1.0`；M2 + M2.1 → `v0.1.1`；M3 → `v0.2.0`；M4 起 → `v0.3.0+`。
+
+### 规则
+
+- 遵循 **SemVer**（详见 `CHANGELOG.md` 顶部）：MAJOR 不兼容的协议/数据模型变更；MINOR 向后兼容的新能力；PATCH 修复与安全补丁；
+- **单一事实源是 `package.json`**：源码经 `src/version.mjs` 读取，不在代码里重复硬编码；
+- 运行时可见：`node src/index.mjs --version`、`GET /healthz` 的 `version`、MCP `initialize` 的 `serverInfo.version`；
+- 每个版本对应一个**注释标签** `vX.Y.Z` 与 `CHANGELOG.md` 顶部条目；
+- 内核依赖：升级 `receipt`（`--json` 契约）或 `guardrail-kit`（`setAuditSink` / 规则表）前先跑全量测试；
+- 发布前跑 `npm run version:check`：校验 `package.json`、`CHANGELOG.md`、git 标签三者一致。
+
+### 发布流程
+
+1. 更新 `package.json` 的 `version` 与 `CHANGELOG.md` 顶部条目；
+2. 跑全量测试与发布自检（`release_check.py`）；
+3. 提交并打标签：`git tag -a vX.Y.Z -m "vX.Y.Z：..."`；
+4. `npm run version:check` 校验一致性。
+
+## 十、测试
 
 ```bash
-node --test test/*.test.mjs     # 57 条：M1 端到端 18 + M2 端到端 17 + M3 端到端 11 + 单元 11
+node --test test/*.test.mjs     # 62 条：M1 端到端 18 + M2 端到端 18 + M3 端到端 11 + 版本/CLI 4 + 单元 11
+npm run version:check           # 版本一致性：package.json / CHANGELOG.md / git 标签
 ```
 
 M1 覆盖：无 Token 401 / DDL deny / 带 WHERE DML 生成审批单与 plan.md / allow 转发 /
@@ -211,7 +242,7 @@ JSON API 未受影响。
 
 ---
 
-## 十、边界
+## 十一、边界
 
 - 审批人是**简单账号 + 口令**（M4 换 OIDC/SAML）；无 RBAC，审批人可见全部待审批单；
 - 控制台只做 4 个页面（服务端渲染），无前端框架、无实时推送、无移动端专门适配；
