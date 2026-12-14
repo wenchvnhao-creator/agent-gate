@@ -151,6 +151,16 @@ export class Store {
     return row || null
   }
 
+  listAgents() {
+    return this.db.prepare('SELECT * FROM agents ORDER BY id ASC').all()
+  }
+
+  /** 只改状态，不动令牌（停用/启用）。 */
+  setAgentStatus(id, status) {
+    this.db.prepare('UPDATE agents SET status = ? WHERE id = ?').run(String(status), String(id))
+    return this.getAgent(id)
+  }
+
   /** 令牌 → Agent；未命中返回 null（上层必须 401）。 */
   agentByToken(token) {
     if (!token) return null
@@ -205,6 +215,32 @@ export class Store {
       expectedPrev = row.hash
     }
     return { events: rows.length, tail: rows.length ? rows[rows.length - 1].hash : '', problems }
+  }
+
+  /** dry-run 观察期统计：近 N 天「本会拦截 / 本会询问」的次数。 */
+  dryRunStats(sinceIso) {
+    const rows = this.db
+      .prepare("SELECT payload_json FROM audit_events WHERE action = 'dry_run_forward' AND ts >= ?")
+      .all(sinceIso)
+    let deny = 0
+    let ask = 0
+    for (const row of rows) {
+      try {
+        const payload = JSON.parse(row.payload_json || '{}')
+        if (payload.verdict === 'deny') deny += 1
+        else if (payload.verdict === 'ask') ask += 1
+      } catch {
+        /* 忽略损坏载荷 */
+      }
+    }
+    return { deny, ask, total: rows.length }
+  }
+
+  /** 已执行变更列表（回滚页入口）。 */
+  listExecutedApprovals(limit = 100) {
+    return this.db
+      .prepare("SELECT * FROM approval_requests WHERE status = 'executed' ORDER BY executed_at DESC LIMIT ?")
+      .all(Number(limit) || 100)
   }
 
   /** 检索中心审计（网关原生能力，替代对 receipt 事实源的直接检索）。 */

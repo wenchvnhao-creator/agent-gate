@@ -65,7 +65,31 @@ Agent ──ask──▶ 挂起 + receipt plan 影响预览 + 审批单 REQ-xxx�
 一次性令牌（存在/未用/未过期/指纹匹配）→ 生产凭据只来自 `AGENT_GATE_EXEC_ENV_FILE`，绝不回传 Agent →
 执行后生成单文件 HTML 回执并记入版本管理。
 
-## 三、三条路由
+## 三、治理控制台（M3）
+
+服务端渲染 HTML（**不引入前端框架**），挂在 `/ui/*`，与 JSON API 分离，浏览器里完成完整闭环：
+
+```text
+浏览器 → /ui/login（审批人账号+口令）或 /ui/admin/login（管理令牌）
+   ├─ /ui/approvals      审批收件箱：摘要 / 命中数 / 倒计时；临近过期与已过期弹窗；一键重新申请
+   ├─ /ui/approvals/:id  审批详情：工具参数、影响预览、批准/拒绝/确认/执行；回执与回滚入口
+   ├─ /ui/audit          证据与审计流：检索 + 哈希链校验 + 事件表
+   ├─ /ui/rollback       回滚与版本管理：备份/回执版本、回滚步骤与命令模板、留痕（不自动回滚）
+   └─ /ui/policies       策略与 Agent：切 dry-run↔enforce（切 enforce 需二次确认 + 7 天「本会拦截」统计）、
+                         allow-hosts、protected-paths、Agent 令牌、按工具配置执行方式与 TTL
+```
+
+**控制台安全**：
+- 审批人会话用 **HttpOnly + SameSite=Lax Cookie**；管理会话用独立 Cookie（管理令牌不落浏览器存储）；
+- 所有 POST 动作校验 **CSRF 双重提交令牌**（`_csrf` 隐藏字段 === Cookie），缺失/错误一律 403；
+- 所有动态内容 `esc()` 转义；CSP `default-src 'self'; form-action 'self'; frame-ancestors 'none'`；
+- 管理员会话**不能审批**（审批动作必须用审批人会话，四眼原则照旧）；
+- 回滚包下载需 `?confirm=yes` 二次确认；回滚留痕写入只追加审计。
+
+> 策略模式优先级：`AGENT_GATE_POLICY_MODE`（显式环境变量）> `guardrail-kit/state/mode.json`（控制台切换）> 默认 `enforce`。
+> 用环境变量固定模式时，控制台会拒绝切换并提示。
+
+## 四、三条路由
 
 ```text
 Agent ──POST /mcp──▶ 鉴权(Agent Token) ──▶ 策略(guardrail-kit) ──▶ 路由
@@ -80,7 +104,7 @@ Agent ──POST /mcp──▶ 鉴权(Agent Token) ──▶ 策略(guardrail-ki
 
 ---
 
-## 四、快速开始
+## 五、快速开始
 
 ```bash
 cd agent-gate
@@ -112,7 +136,7 @@ docker compose up --build
 
 ---
 
-## 五、暴露的工具
+## 六、暴露的工具
 
 **网关原生（只读）**
 
@@ -132,7 +156,7 @@ docker compose up --build
 
 ---
 
-## 六、配置
+## 七、配置
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
@@ -141,7 +165,7 @@ docker compose up --build
 | `AGENT_GATE_ADMIN_TOKEN` | 空 | 管理面令牌；**不设置则 `/approvals`、`/audit` 一律 403** |
 | `AGENT_GATE_TOOLS_FILE` | `./config/tools.json` | 下游工具注册表 |
 | `AGENT_GATE_AGENTS_FILE` | `./config/agents.json` | Agent 名单（令牌入库只存 sha256） |
-| `AGENT_GATE_POLICY_MODE` | `enforce` | `enforce` / `dry-run`（dry-run 只记审计、仍放行） |
+| `AGENT_GATE_POLICY_MODE` | 空 | `enforce` / `dry-run`；留空时跟随 `guardrail-kit/state/mode.json`（控制台切换），文件缺失默认 `enforce` |
 | `AGENT_GATE_APPROVERS_FILE` | `./config/approvers.json` | 审批人名单（口令 scrypt + 盐，只存散列） |
 | `AGENT_GATE_SESSION_TTL_SEC` | `3600` | 审批人会话有效期 |
 | `AGENT_GATE_WEBHOOK_URL` | 空 | 通用 Webhook（审批/执行事件；失败只记审计，不阻塞） |
@@ -152,7 +176,7 @@ docker compose up --build
 
 ---
 
-## 七、审计与安全
+## 八、审计与安全
 
 - `audit_events` 表在**数据库层**用 `BEFORE UPDATE/DELETE` 触发器直接 `ABORT`——只追加不靠应用自觉；
 - 每行带 `prev_hash` / `hash`（`seq` 由库分配，不参与哈希），`gate_audit_verify` 与 `GET /audit` 可校验链完整性；
@@ -163,10 +187,10 @@ docker compose up --build
 
 ---
 
-## 八、测试
+## 九、测试
 
 ```bash
-node --test test/*.test.mjs     # 46 条：M1 端到端 18 + M2 端到端 17 + 单元 11
+node --test test/*.test.mjs     # 57 条：M1 端到端 18 + M2 端到端 17 + M3 端到端 11 + 单元 11
 ```
 
 M1 覆盖：无 Token 401 / DDL deny / 带 WHERE DML 生成审批单与 plan.md / allow 转发 /
@@ -179,14 +203,21 @@ manual 一次性令牌与重放被拒 / dual 双人确认 / 审批后篡改参�
 回滚留痕 / 零凭据外泄 + 凭据确实注入子进程 / Webhook 事件与失败不阻塞 / 审批单详情字段 /
 **数据漂移防护（observed_hits 锁定）** / **HTML 回执落盘** / 非法 JSON 返回 400。
 
+M3 覆盖：未登录重定向与登录/登出 / 收件箱与详情（临近过期弹窗、已过期弹窗 + 一键重新申请）/
+浏览器闭环（批准 → 执行 → 审计流哈希链 → HTML 回执 → 回滚页 → 留痕）/ manual 令牌与重放被拒 /
+dual 双人确认 / 四眼原则（责任人不能审批、管理员不能代批）/ CSRF 缺失与错误 403 /
+XSS 转义 / 切 enforce 二次确认与「本会拦截」统计 / 白名单·保护目录·Agent 令牌·工具策略管理 /
+JSON API 未受影响。
+
 ---
 
-## 九、边界
+## 十、边界
 
 - 审批人是**简单账号 + 口令**（M4 换 OIDC/SAML）；无 RBAC，审批人可见全部待审批单；
-- 无 Web 控制台（M3）：当前审批通过 HTTP API 完成，回滚包以 JSON 提供；
+- 控制台只做 4 个页面（服务端渲染），无前端框架、无实时推送、无移动端专门适配；
 - 单进程、单库、无多租户；中心审计为 SQLite MVP，存储接口已抽离，可换 PostgreSQL；
-- **不自动回滚**：只提供回滚包、版本管理与留痕接口。
+- **不自动回滚**：只提供回滚页、回滚包与版本管理，回滚由人工执行并留痕；
+- `manual` 模式的执行令牌**只在批准页显示一次**，离开页面后需重新申请（不落库明文）。
 
 ---
 

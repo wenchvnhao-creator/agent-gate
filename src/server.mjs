@@ -6,6 +6,7 @@
  *                      GET /approvals、GET /approvals/:id、GET /rollback/:id、POST /rollback/:id/ack
  * 管理面（AGENT_GATE_ADMIN_TOKEN）：GET /approvals、GET /audit
  * 公共：GET /healthz
+ * 治理控制台（HTML，M3）：/ui/login、/ui/approvals、/ui/audit、/ui/rollback、/ui/policies
  *
  * 纪律：
  *   · 四眼原则：审批人/确认人/执行人都不得是 Agent 的责任人（owner_id）；
@@ -20,6 +21,7 @@ import { controlledExecute } from './execute.mjs'
 import { createMcpHandler } from './mcp.mjs'
 import { notify } from './notify.mjs'
 import { buildRollbackPackage } from './rollback.mjs'
+import { createUiHandler } from './ui.mjs'
 
 const EXPIRING_SOON_SEC = 180
 
@@ -248,6 +250,19 @@ export function createGateServer(ctx) {
     return { status: result.ok ? 200 : 409, body: { ok: result.ok, execution: result, approval: decorate(store.getApproval(id)) } }
   }
 
+  async function reject(id, approver) {
+    const row = store.getApproval(id)
+    if (!row) return { status: 404, body: { error: '审批单不存在' } }
+    const current = decorate(row)
+    if (current.status !== 'pending') {
+      return { status: 409, body: { error: `审批单状态为 ${current.status}，不可拒绝`, approval: current } }
+    }
+    store.updateApproval(id, { status: 'rejected', approver_id: approver.id, decided_at: new Date().toISOString() })
+    audit('approval_rejected', { requestId: id, actorId: approver.id, agentId: row.agent_id })
+    await notify(cfg, store, 'approval_rejected', { request_id: id, agent_id: row.agent_id, actor_id: approver.id })
+    return { status: 200, body: { ok: true, approval: decorate(store.getApproval(id)) } }
+  }
+
   async function reapply(id, actor) {
     const row = store.getApproval(id)
     if (!row) return { status: 404, body: { error: '审批单不存在' } }
@@ -270,11 +285,18 @@ export function createGateServer(ctx) {
     return { status: 201, body: { ok: true, request_id: held.id, plan_path: held.planPath, expires_at: held.expiresAt, from: id } }
   }
 
+  const handleUi = createUiHandler(ctx, { audit, decorate, approve, confirm, execute, reject, reapply })
+
   return createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
     const path = url.pathname
 
     try {
+      // 治理控制台（M3）：/ 与 /ui/* 走服务端渲染 HTML；JSON API 路径保持不变
+      if (path === '/' || path.startsWith('/ui/')) {
+        return await handleUi(req, res, url)
+      }
+
       if (req.method === 'GET' && path === '/healthz') {
         return sendJson(res, 200, {
           ok: true,
@@ -345,14 +367,8 @@ export function createGateServer(ctx) {
             return sendJson(res, out.status, out.body)
           }
           if (action === 'reject') {
-            const row = store.getApproval(id)
-            if (!row) return sendJson(res, 404, { error: '审批单不存在' })
-            const current = decorate(row)
-            if (current.status !== 'pending') return sendJson(res, 409, { error: `审批单状态为 ${current.status}，不可拒绝`, approval: current })
-            store.updateApproval(id, { status: 'rejected', approver_id: approver.id, decided_at: new Date().toISOString() })
-            audit('approval_rejected', { requestId: id, actorId: approver.id, agentId: row.agent_id })
-            await notify(cfg, store, 'approval_rejected', { request_id: id, agent_id: row.agent_id, actor_id: approver.id })
-            return sendJson(res, 200, { ok: true, approval: decorate(store.getApproval(id)) })
+            const out = await reject(id, approver)
+            return sendJson(res, out.status, out.body)
           }
           if (action === 'confirm') {
             const out = await confirm(id, approver)
@@ -424,7 +440,7 @@ export function createGateServer(ctx) {
 
       return sendJson(res, 404, {
         error: 'not found',
-        paths: ['/mcp', '/healthz', '/auth/login', '/approvals', '/approvals/:id', '/rollback/:id', '/audit'],
+        paths: ['/mcp', '/healthz', '/auth/login', '/approvals', '/approvals/:id', '/rollback/:id', '/audit', '/ui/'],
       })
     } catch (err) {
       const status = err && err.statusCode ? err.statusCode : 500

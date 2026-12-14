@@ -1,5 +1,5 @@
 /** 测试脚手架：临时目录 + 临时 SQLite + 临时工具/Agent/审批人注册表，起一个真实 HTTP 网关。 */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -102,6 +102,64 @@ export function defaultTools() {
   }
 }
 
+/** 复制一份隔离的 guardrail-kit（src + state），避免控制台测试改动仓库里的真实状态文件。 */
+export function makeTempGuardrail(dir, mode = 'enforce') {
+  const target = join(dir, 'guardrail-kit')
+  cpSync(join(GUARDRAIL_HOME, 'src'), join(target, 'src'), { recursive: true })
+  writeFileSync(join(target, 'package.json'), JSON.stringify({ name: 'guardrail-kit', type: 'module' }))
+  const stateDir = join(target, 'state')
+  cpSync(join(GUARDRAIL_HOME, 'state'), stateDir, { recursive: true })
+  writeFileSync(
+    join(stateDir, 'mode.json'),
+    JSON.stringify({ mode, phase: 'normal' }, null, 2) + '\n',
+  )
+  writeFileSync(join(stateDir, 'allow-hosts.txt'), '')
+  writeFileSync(join(stateDir, 'protected-paths.json'), JSON.stringify({ protect: [], allow: [] }, null, 2) + '\n')
+  return target
+}
+
+/** 极简浏览器：维护 Cookie 罐，支持 GET/POST（表单）与从 HTML 里取 CSRF。 */
+export function createBrowser(gate) {
+  const jar = new Map()
+  function cookieHeader() {
+    return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
+  }
+  function store(res) {
+    const list =
+      typeof res.headers.getSetCookie === 'function'
+        ? res.headers.getSetCookie()
+        : (res.headers.get('set-cookie') || '').split(/,(?=[^;]+=)/)
+    for (const cookie of list || []) {
+      const pair = cookie.split(';')[0]
+      const idx = pair.indexOf('=')
+      if (idx > 0) jar.set(pair.slice(0, idx).trim(), pair.slice(idx + 1).trim())
+    }
+  }
+  async function request(method, path, form) {
+    const headers = {}
+    const cookie = cookieHeader()
+    if (cookie) headers.cookie = cookie
+    let body
+    if (form !== undefined) {
+      headers['content-type'] = 'application/x-www-form-urlencoded'
+      body = new URLSearchParams(form).toString()
+    }
+    const res = await fetch(`${gate.url}${path}`, { method, headers, body, redirect: 'manual' })
+    store(res)
+    const text = await res.text()
+    return { status: res.status, location: res.headers.get('location') || '', html: text, headers: res.headers }
+  }
+  return {
+    get: (path) => request('GET', path),
+    post: (path, form = {}) => request('POST', path, form),
+    csrfFrom(html) {
+      const match = /name="_csrf" value="([^"]+)"/.exec(html || '')
+      return match ? match[1] : ''
+    },
+    jar,
+  }
+}
+
 export async function startGate(overrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'agent-gate-'))
   const data = join(dir, 'data.json')
@@ -137,6 +195,7 @@ export async function startGate(overrides = {}) {
   const toolsFile = join(dir, 'tools.json')
   writeFileSync(toolsFile, JSON.stringify(overrides.tools || defaultTools()))
 
+  const { isolateState, stateMode, ...rest } = overrides
   const gate = await start({
     host: '127.0.0.1',
     port: 0,
@@ -146,14 +205,14 @@ export async function startGate(overrides = {}) {
     toolsFile,
     execEnvFile,
     adminToken: ADMIN,
-    guardrailHome: GUARDRAIL_HOME,
+    guardrailHome: isolateState ? makeTempGuardrail(dir, stateMode || 'enforce') : GUARDRAIL_HOME,
     receiptCli: RECEIPT_CLI,
     receiptCwd: RECEIPT_DIR,
     receiptPython: 'python3',
     approvalTtlSec: 900,
     execTimeoutMs: 30000,
     policyMode: 'enforce',
-    ...overrides,
+    ...rest,
   })
   return {
     ...gate,

@@ -66,6 +66,7 @@ export async function holdForApproval({ cfg, store, registry, agent, tool, args,
       ? undefined
       : planCfg.expectHits
 
+  const downstream = registry.argvFor(tool, args, reserved) || []
   const planResult = await receiptPlan(cfg, {
     intent: `网关审批预览：${tool}`,
     precheckArgv: quoteArgv(planCfg.precheck),
@@ -76,6 +77,7 @@ export async function holdForApproval({ cfg, store, registry, agent, tool, args,
     out: planPath,
     ticketId: (args && args.ticket_id) || '',
     by: agent.name || agent.id,
+    commandArgv: downstream,
   })
 
   if (!planResult.payload) {

@@ -8,6 +8,7 @@
  *
  * guardrail-kit 自己的 audit() 通过 M0 提供的 setAuditSink() 转发进中心审计库。
  */
+import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 
@@ -75,9 +76,12 @@ export async function loadPolicy(cfg, store) {
     } catch (err) {
       return { ...DENY_FAULT, why: `${DENY_FAULT.why}（状态读取失败：${String((err && err.message) || err)}）` }
     }
-    // 网关默认 enforce：门禁的意义就是拦。kernel 的 dry-run 默认是给「接入校准」用的，
-    // 网关若继承它就会变成「只记不拦」的安全洞，因此只在显式配置时才进入观察模式。
-    const mode = cfg.policyMode || 'enforce'
+    // 模式优先级：AGENT_GATE_POLICY_MODE（显式 env）> state/mode.json（控制台切换，仅当文件存在）
+    // > enforce。文件缺失时仍默认 enforce：gateway 不继承 kernel 的「缺文件按 dry-run」默认，
+    // 避免门禁变成「只记不拦」。控制台切换正是写 state/mode.json。
+    const stateModeFile = join(cfg.guardrailHome, 'state', 'mode.json')
+    const stateMode = existsSync(stateModeFile) ? st.mode || 'enforce' : 'enforce'
+    const mode = cfg.policyMode || stateMode
     const opts = {
       allowHosts: st.allowHosts,
       phase: st.phase,

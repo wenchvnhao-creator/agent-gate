@@ -60,12 +60,14 @@ export function runReceipt(cfg, argv, { timeoutMs, extraEnv } = {}) {
 }
 
 /** 调 receipt plan --json 生成影响预览（只读，不写事实源、不改数据）。 */
-export async function receiptPlan(cfg, { intent, precheckArgv, expectHits, previewArgv, rollback, scope, out, ticketId, by }) {
+export async function receiptPlan(cfg, { intent, precheckArgv, expectHits, previewArgv, rollback, scope, out, ticketId, by, commandArgv }) {
   const argv = ['plan', '--json', '--intent', intent, '--rollback', rollback, '--scope', scope, '--out', out]
   if (precheckArgv) argv.push('--precheck', precheckArgv)
   if (expectHits !== undefined && expectHits !== null && expectHits !== '') argv.push('--expect-hits', String(expectHits))
   if (previewArgv) argv.push('--preview', previewArgv)
   if (ticketId) argv.push('--ticket-id', ticketId)
   if (by) argv.push('--by', by)
+  // 真正要执行的命令只写进方案（receipt plan 不执行它），供审批人看清「会跑什么」
+  if (Array.isArray(commandArgv) && commandArgv.length) argv.push('--', ...commandArgv)
   return runReceipt(cfg, argv)
 }
