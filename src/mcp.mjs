@@ -292,6 +292,7 @@ export function createMcpHandler(ctx) {
           plan_path: held.planPath,
           expires_at: held.expiresAt,
           execution_mode: held.executionMode,
+          summary: verdict.summary || '',
         },
       })
       await notify(cfg, store, 'approval_pending', {

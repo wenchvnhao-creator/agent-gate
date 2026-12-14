@@ -40,7 +40,7 @@ async function loginBrowser(gate, username, password) {
   const browser = createBrowser(gate)
   const res = await browser.post('/ui/login', { username, password })
   assert.equal(res.status, 303, `登录应重定向，实际 ${res.status}`)
-  assert.equal(res.location, '/ui/approvals')
+  assert.equal(res.location, '/ui/')
   return browser
 }
 

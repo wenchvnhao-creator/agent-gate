@@ -243,6 +243,36 @@ export class Store {
       .all(Number(limit) || 100)
   }
 
+  countAudit(action, sinceIso = '') {
+    if (sinceIso) {
+      const row = this.db
+        .prepare('SELECT COUNT(*) AS n FROM audit_events WHERE action = ? AND ts >= ?')
+        .get(action, sinceIso)
+      return Number(row.n)
+    }
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM audit_events WHERE action = ?').get(action)
+    return Number(row.n)
+  }
+
+  countApprovals(status) {
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM approval_requests WHERE status = ?').get(status)
+    return Number(row.n)
+  }
+
+  countExecuted(sinceIso = '') {
+    if (sinceIso) {
+      const row = this.db
+        .prepare("SELECT COUNT(*) AS n FROM approval_requests WHERE status = 'executed' AND executed_at >= ?")
+        .get(sinceIso)
+      return Number(row.n)
+    }
+    return this.countApprovals('executed')
+  }
+
+  listApprovers() {
+    return this.db.prepare('SELECT * FROM approvers ORDER BY id ASC').all()
+  }
+
   /** 检索中心审计（网关原生能力，替代对 receipt 事实源的直接检索）。 */
   searchAudit({ agentId = '', action = '', ruleId = '', term = '', since = '', until = '', limit = 50 } = {}) {
     const clauses = []
