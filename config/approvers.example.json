@@ -1,0 +1,18 @@
+{
+  "approvers": [
+    {
+      "id": "ap-bob",
+      "username": "bob",
+      "display_name": "Bob（运维负责人）",
+      "password": "replace-me-with-a-strong-password",
+      "status": "active"
+    },
+    {
+      "id": "ap-carol",
+      "username": "carol",
+      "display_name": "Carol（数据负责人）",
+      "password": "replace-me-with-a-strong-password",
+      "status": "active"
+    }
+  ]
+}

@@ -121,6 +121,30 @@ test('Store：审批单序号按天递增', () => {
   }
 })
 
+test('Store：一次性执行令牌防重放、防篡改、过期', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-token-'))
+  const store = new Store(join(dir, 'g.sqlite'))
+  try {
+    const fp = 'a'.repeat(64)
+    const token = store.createExecToken({ requestId: 'REQ-1', commandSha256: fp, ttlSec: 60 })
+    assert.equal(store.consumeExecToken('unknown', 'REQ-1', fp).ok, false)
+    assert.equal(store.consumeExecToken(token.token, 'REQ-2', fp).ok, false)
+    assert.equal(store.consumeExecToken(token.token, 'REQ-1', 'b'.repeat(64)).ok, false)
+    assert.equal(store.consumeExecToken(token.token, 'REQ-1', fp).ok, true)
+    const replay = store.consumeExecToken(token.token, 'REQ-1', fp)
+    assert.equal(replay.ok, false)
+    assert.match(replay.reason, /已被使用/)
+
+    const expired = store.createExecToken({ requestId: 'REQ-2', commandSha256: fp, ttlSec: -1 })
+    const out = store.consumeExecToken(expired.token, 'REQ-2', fp)
+    assert.equal(out.ok, false)
+    assert.match(out.reason, /过期/)
+  } finally {
+    store.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('Registry：渲染 argv/plan，未登记返回 null', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gate-reg-'))
   const file = join(dir, 'tools.json')

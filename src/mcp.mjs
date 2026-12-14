@@ -10,6 +10,7 @@
  *   receipt_plan / gate_search_audit / gate_approval_status / gate_audit_verify
  */
 import { holdForApproval } from './approval.mjs'
+import { notify } from './notify.mjs'
 import { execute } from './executor.mjs'
 import { receiptPlan } from './receipt.mjs'
 
@@ -282,7 +283,20 @@ export function createMcpHandler(ctx) {
         tool: name,
         ruleId: verdict.ruleId,
         requestId: held.id,
-        payload: { command_sha256: held.commandSha256, plan_path: held.planPath, expires_at: held.expiresAt },
+        payload: {
+          command_sha256: held.commandSha256,
+          plan_path: held.planPath,
+          expires_at: held.expiresAt,
+          execution_mode: held.executionMode,
+        },
+      })
+      await notify(cfg, store, 'approval_pending', {
+        request_id: held.id,
+        agent_id: agent.id,
+        tool: name,
+        plan_path: held.planPath,
+        expires_at: held.expiresAt,
+        execution_mode: held.executionMode,
       })
       return toolResult(
         {
@@ -294,9 +308,10 @@ export function createMcpHandler(ctx) {
           plan: held.plan,
           command_sha256: held.commandSha256,
           expires_at: held.expiresAt,
+          execution_mode: held.executionMode,
           next_step:
-            `已生成审批单 ${held.id}（${held.expiresAt} 过期）。请人工查看 ${held.planPath} 并在控制台批准；` +
-            '批准前 Agent 不得执行该变更。',
+            `已生成审批单 ${held.id}（执行方式 ${held.executionMode}，${held.expiresAt} 过期）。` +
+            `请人工查看 ${held.planPath} 并在控制台批准；批准前 Agent 不得执行该变更。`,
         },
         true,
       )

@@ -3,7 +3,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 
-import { assertReady, loadConfig } from './config.mjs'
+import { assertReady, loadConfig, loadExecEnv } from './config.mjs'
 import { loadPolicy } from './policy.mjs'
 import { Registry } from './registry.mjs'
 import { createGateServer } from './server.mjs'
@@ -34,13 +34,49 @@ function seedAgents(store, file) {
   return agents.length
 }
 
+function seedApprovers(store, file) {
+  if (!existsSync(file)) {
+    process.stderr.write(`[agent-gate] 未找到审批人名单 ${file}（将无法登录审批；参考 config/approvers.example.json）\n`)
+    return 0
+  }
+  const raw = JSON.parse(readFileSync(file, 'utf8'))
+  const approvers = raw.approvers || []
+  for (const item of approvers) {
+    if (!item.id || !item.username || !item.password) {
+      throw new Error(`审批人条目缺少 id/username/password：${JSON.stringify(item.id || '?')}`)
+    }
+    store.upsertApprover({
+      id: String(item.id),
+      username: String(item.username),
+      displayName: String(item.display_name || item.username),
+      password: String(item.password),
+      status: String(item.status || 'active'),
+    })
+  }
+  return approvers.length
+}
+
+function seedToolPolicies(store, registry) {
+  let count = 0
+  for (const name of registry.names()) {
+    if (store.getToolPolicy(name)) continue
+    const defaults = registry.defaultsFor(name)
+    store.upsertToolPolicy({ tool: name, executionMode: defaults.executionMode, ttlSec: defaults.ttlSec, enabled: true })
+    count += 1
+  }
+  return count
+}
+
 export async function start(overrides = {}) {
   const cfg = loadConfig(overrides)
   assertReady(cfg)
+  cfg.execEnv = { ...loadExecEnv(cfg), ...(overrides.execEnv || {}) }
   const store = new Store(cfg.db)
   const registry = Registry.load(cfg.toolsFile)
   const policy = await loadPolicy(cfg, store)
   const seeded = seedAgents(store, cfg.agentsFile)
+  const approvers = seedApprovers(store, cfg.approversFile)
+  const policies = seedToolPolicies(store, registry)
   const ctx = { cfg, store, registry, policy, version: VERSION }
   const server = createGateServer(ctx)
   await new Promise((resolve) => server.listen(cfg.port, cfg.host, resolve))
@@ -51,6 +87,8 @@ export async function start(overrides = {}) {
     port: address.port,
     url: `http://${cfg.host}:${address.port}`,
     seeded,
+    approvers,
+    policies,
     close: async () => {
       await new Promise((resolve) => server.close(resolve))
       store.close()
@@ -62,7 +100,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   start()
     .then((gate) => {
       process.stderr.write(
-        `[agent-gate] 监听 ${gate.url}｜Agent ${gate.seeded} 个｜规则 ${gate.ctx.policy.rulesVersion}｜` +
+        `[agent-gate] 监听 ${gate.url}｜Agent ${gate.seeded} 个｜审批人 ${gate.approvers} 个｜` +
+          `规则 ${gate.ctx.policy.rulesVersion}｜` +
           `工具 ${gate.ctx.registry.names().length} 个｜策略 ${gate.ctx.policy.ready ? '就绪' : '故障（fail-closed）'}\n`,
       )
       const shutdown = async () => {

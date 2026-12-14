@@ -8,12 +8,18 @@
  */
 import { spawn } from 'node:child_process'
 
-export function runReceipt(cfg, argv, { timeoutMs } = {}) {
+export function runReceipt(cfg, argv, { timeoutMs, extraEnv } = {}) {
   const limit = timeoutMs || cfg.execTimeoutMs || 60000
   return new Promise((resolve) => {
     const child = spawn(cfg.receiptPython, [cfg.receiptCli, ...argv], {
       cwd: cfg.receiptCwd,
-      env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+      env: {
+        ...process.env,
+        PYTHONUTF8: '1',
+        PYTHONIOENCODING: 'utf-8',
+        ...(cfg.execEnv || {}),
+        ...(extraEnv || {}),
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let stdout = ''

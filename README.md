@@ -24,7 +24,46 @@
 
 ---
 
-## 二、三条路由
+## 二、审批闭环与受控执行（M2）
+
+```text
+Agent ──ask──▶ 挂起 + receipt plan 影响预览 + 审批单 REQ-xxx（绑定 command_sha256 + TTL）
+                     │
+        ┌────────────┴────────────┐
+        │ 审批人登录（账号+口令）    │  四眼原则：审批人 ≠ Agent 责任人
+        └────────────┬────────────┘
+                     ▼
+        execution_mode 三选一（按工具配置，默认 auto）
+          auto   批准即由服务端执行
+          manual 批准返回一次性令牌，执行人调 /execute 才跑
+          dual   审批 + 另一位责任人确认后才发令牌
+                     │
+                     ▼
+        服务端 receipt run --execute --json（凭据只在服务端）
+          预检(hits=N 二次复核) → 备份(非空+sha256) → 执行 → 回读(exit 0)
+                     │
+                     ▼
+        回执 + 备份版本 + 回执版本入库；失败也出回执，**不自动回滚**
+```
+
+**审批面接口**
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/auth/login` | 审批人账号 + 口令 → 会话令牌 |
+| GET | `/approvals` `/approvals/:id` | 列表/详情（含 `expires_in_sec`、`expiring_soon`、`expired`、`reapply_hint`） |
+| POST | `/approvals/:id/approve` | 批准（四眼原则校验；auto 立即执行，manual 发令牌，dual 待确认） |
+| POST | `/approvals/:id/reject` | 拒绝 |
+| POST | `/approvals/:id/confirm` | dual 模式的第二位责任人确认（确认后发令牌） |
+| POST | `/approvals/:id/execute` | 携带 `exec_token` 执行（一次性、防重放、防篡改、过期作废） |
+| POST | `/approvals/:id/reapply` | 过期后一键重新申请（不自动延期） |
+| GET | `/rollback/:id` | 回滚包：备份版本、回执版本、回滚步骤与命令模板 |
+| POST | `/rollback/:id/ack` | 人工回滚后留痕（系统不自动回滚） |
+
+**安全链（任一不满足即 fail-closed）**：状态必须 `approved` → 重新计算命令指纹并与审批单比对 →
+一次性令牌（存在/未用/未过期/指纹匹配）→ 生产凭据只来自 `AGENT_GATE_EXEC_ENV_FILE`，绝不回传 Agent。
+
+## 三、三条路由
 
 ```text
 Agent ──POST /mcp──▶ 鉴权(Agent Token) ──▶ 策略(guardrail-kit) ──▶ 路由
@@ -39,7 +78,7 @@ Agent ──POST /mcp──▶ 鉴权(Agent Token) ──▶ 策略(guardrail-ki
 
 ---
 
-## 三、快速开始
+## 四、快速开始
 
 ```bash
 cd agent-gate
@@ -71,7 +110,7 @@ docker compose up --build
 
 ---
 
-## 四、暴露的工具
+## 五、暴露的工具
 
 **网关原生（只读）**
 
@@ -91,7 +130,7 @@ docker compose up --build
 
 ---
 
-## 五、配置
+## 六、配置
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
@@ -101,39 +140,50 @@ docker compose up --build
 | `AGENT_GATE_TOOLS_FILE` | `./config/tools.json` | 下游工具注册表 |
 | `AGENT_GATE_AGENTS_FILE` | `./config/agents.json` | Agent 名单（令牌入库只存 sha256） |
 | `AGENT_GATE_POLICY_MODE` | `enforce` | `enforce` / `dry-run`（dry-run 只记审计、仍放行） |
+| `AGENT_GATE_APPROVERS_FILE` | `./config/approvers.json` | 审批人名单（口令 scrypt + 盐，只存散列） |
+| `AGENT_GATE_SESSION_TTL_SEC` | `3600` | 审批人会话有效期 |
+| `AGENT_GATE_WEBHOOK_URL` | 空 | 通用 Webhook（审批/执行事件；失败只记审计，不阻塞） |
+| `AGENT_GATE_EXEC_ENV_FILE` | 空 | 服务端托管的生产凭据（JSON），只进 receipt 子进程环境 |
 | `AGENT_GATE_APPROVAL_TTL_SEC` | `900` | 审批单有效期 |
 | `GUARDRAIL_HOME` | `../guardrail-kit` | 策略内核位置 |
 | `RECEIPT_CLI` / `RECEIPT_PYTHON` / `RECEIPT_CWD` | `../receipt/cli.py` / `python3` / `../receipt` | 执行闸门位置 |
 
 ---
 
-## 六、审计与安全
+## 七、审计与安全
 
 - `audit_events` 表在**数据库层**用 `BEFORE UPDATE/DELETE` 触发器直接 `ABORT`——只追加不靠应用自觉；
 - 每行带 `prev_hash` / `hash`（`seq` 由库分配，不参与哈希），`gate_audit_verify` 与 `GET /audit` 可校验链完整性；
-- 令牌只存 `sha256`；停用 Agent 立即失效；
+- 令牌只存 `sha256`；停用 Agent 立即失效；审批人口令用 scrypt + 每账号独立盐；
+- 一次性执行令牌绑定 `request_id` + `command_sha256` + TTL：重放、篡改、过期一律拒绝；
 - 下游 argv **逐元素传递、绝不经过 shell**；`{placeholder}` 每个替换成一个 argv 元素；
 - 请求体上限 1 MB；管理面与数据面令牌分离。
 
 ---
 
-## 七、测试
+## 八、测试
 
 ```bash
-node --test test/*.test.mjs     # 28 条：18 条端到端 + 10 条单元
+node --test test/*.test.mjs     # 41 条：M1 端到端 18 + M2 端到端 12 + 单元 11
 ```
 
-端到端覆盖：无 Token 401 / DDL deny / 带 WHERE DML 生成审批单与 plan.md / allow 转发 /
+M1 覆盖：无 Token 401 / DDL deny / 带 WHERE DML 生成审批单与 plan.md / allow 转发 /
 误伤反例（`grep "delete from"` 放行）/ 未知工具 / 缺 plan / plan 不可提交 / 跨 Agent 越权 /
 参数越界 / dry-run / 策略内核故障 fail-closed / 管理面鉴权 / 审计哈希链健康。
 
+M2 覆盖：登录与登出 / auto 批准即执行并闭环 / 四眼原则（责任人审批·确认·执行均被拒）/
+manual 一次性令牌与重放被拒 / dual 双人确认 / 审批后篡改参数被拒（GATE-TAMPERED）/
+过期不可批准 + 一键重新申请 + 临近过期提示 / 拒绝后不可再批 / 回读失败未闭环且不自动回滚 +
+回滚留痕 / 零凭据外泄 / Webhook 事件与失败不阻塞 / 审批单详情字段。
+
 ---
 
-## 八、边界（M1 范围）
+## 九、边界
 
-- **审批后的受控执行尚未实现**：M1 只到「挂起 + 生成可审查方案」，批准与执行是 M2；
-- 单进程、单库、无多租户、无 Web 控制台（M3）；
-- 中心审计为 SQLite MVP，存储接口已抽离，可换 PostgreSQL。
+- 审批人是**简单账号 + 口令**（M4 换 OIDC/SAML）；无 RBAC，审批人可见全部待审批单；
+- 无 Web 控制台（M3）：当前审批通过 HTTP API 完成，回滚包以 JSON 提供；
+- 单进程、单库、无多租户；中心审计为 SQLite MVP，存储接口已抽离，可换 PostgreSQL；
+- **不自动回滚**：只提供回滚包、版本管理与留痕接口。
 
 ---
 

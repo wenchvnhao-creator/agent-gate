@@ -1,15 +1,16 @@
 /**
  * 审批挂起：ask 级别调用 → 先用 receipt plan 生成影响预览，再落一张 pending 审批单。
  *
- * 关键约束（M2 会补齐「批准后执行」）：
- *   · 审批单绑定 command_sha256（工具名 + 参数 + 预检/预览 argv 的规范化指纹），防审批后篡改；
- *   · 审批单带 expires_at（默认 15 分钟），过期即作废；
- *   · 无法生成影响预览（工具未声明 plan / receipt 调用失败）→ **fail-closed 拒绝**，
- *     不创建「无法审查」的审批单。
+ * 关键约束：
+ *   · 审批单绑定 command_sha256（网关保留占位符 + 全部 argv 的规范化指纹），防审批后篡改；
+ *   · 审批单带 execution_mode（auto/manual/dual）与按工具配置的 TTL；
+ *   · 无法生成影响预览、或工具未声明受控执行所需的备份/回读配置 → **fail-closed 拒绝**，
+ *     不创建「无法审查」或「永远无法执行」的审批单。
  */
 import { dirname, join } from 'node:path'
 
-import { canonicalJson, quoteArgv, sha256Hex } from './hash.mjs'
+import { computeFingerprint, reservedFor } from './fingerprint.mjs'
+import { quoteArgv } from './hash.mjs'
 import { receiptPlan } from './receipt.mjs'
 
 function dayStamp(now) {
@@ -19,8 +20,24 @@ function dayStamp(now) {
   return `${y}${m}${d}`
 }
 
+export function resolveToolPolicy(store, registry, tool) {
+  const row = store.getToolPolicy(tool)
+  const defaults = registry.defaultsFor(tool)
+  return {
+    executionMode: row ? row.execution_mode : defaults.executionMode,
+    ttlSec: row ? Number(row.ttl_sec) || 900 : defaults.ttlSec,
+    enabled: row ? Boolean(row.enabled) : true,
+  }
+}
+
 export async function holdForApproval({ cfg, store, registry, agent, tool, args, verdict }) {
-  const planCfg = registry.planFor(tool, args)
+  const now = new Date()
+  const day = dayStamp(now)
+  const seq = store.nextApprovalSeq(day)
+  const id = `REQ-${day}-${String(seq).padStart(3, '0')}`
+  const reserved = reservedFor(cfg, id)
+
+  const planCfg = registry.planFor(tool, args, reserved)
   if (!planCfg || !planCfg.precheck || !planCfg.rollback) {
     return {
       ok: false,
@@ -29,15 +46,21 @@ export async function holdForApproval({ cfg, store, registry, agent, tool, args,
         '无法生成可审查的方案，按拒绝处理。',
     }
   }
+  if (!planCfg.backup || !planCfg.verify || !planCfg.backupTo) {
+    return {
+      ok: false,
+      ruleId: 'GATE-NO-EXEC-PLAN',
+      why: `需人工批准（${verdict.ruleId}），但工具 ${tool} 未声明受控执行所需的备份/回读配置` +
+        '（plan.backup / plan.backup_to / plan.verify）；审批后无法安全执行，按拒绝处理。',
+    }
+  }
 
-  const now = new Date()
-  const day = dayStamp(now)
-  const seq = store.nextApprovalSeq(day)
-  const id = `REQ-${day}-${String(seq).padStart(3, '0')}`
+  const policy = resolveToolPolicy(store, registry, tool)
+  if (!policy.enabled) {
+    return { ok: false, ruleId: 'GATE-TOOL-DISABLED', why: `工具 ${tool} 已被管理员停用，按拒绝处理。` }
+  }
+
   const planPath = join(dirname(cfg.db), 'plans', `${id}.md`)
-
-  const precheckArgv = quoteArgv(planCfg.precheck)
-  const previewArgv = planCfg.preview ? quoteArgv(planCfg.preview) : null
   const expectHits =
     planCfg.expectHits === null || planCfg.expectHits === undefined || planCfg.expectHits === 'auto'
       ? undefined
@@ -45,9 +68,9 @@ export async function holdForApproval({ cfg, store, registry, agent, tool, args,
 
   const planResult = await receiptPlan(cfg, {
     intent: `网关审批预览：${tool}`,
-    precheckArgv,
+    precheckArgv: quoteArgv(planCfg.precheck),
     expectHits,
-    previewArgv,
+    previewArgv: planCfg.preview ? quoteArgv(planCfg.preview) : null,
     rollback: planCfg.rollback,
     scope: planCfg.scope,
     out: planPath,
@@ -72,19 +95,8 @@ export async function holdForApproval({ cfg, store, registry, agent, tool, args,
     }
   }
 
-  const downstream = registry.argvFor(tool, args) || []
-  const commandSha256 = sha256Hex(
-    canonicalJson({
-      tool,
-      arguments: args || {},
-      downstream,
-      precheck: planCfg.precheck,
-      preview: planCfg.preview || [],
-      rollback: planCfg.rollback,
-      scope: planCfg.scope,
-    }),
-  )
-  const expiresAt = new Date(now.getTime() + (cfg.approvalTtlSec || 900) * 1000).toISOString()
+  const commandSha256 = computeFingerprint({ registry, tool, args, reserved })
+  const expiresAt = new Date(now.getTime() + policy.ttlSec * 1000).toISOString()
 
   const row = store.createApproval({
     id,
@@ -96,6 +108,8 @@ export async function holdForApproval({ cfg, store, registry, agent, tool, args,
     plan: planResult.payload,
     createdAt: now.toISOString(),
     expiresAt,
+    executionMode: policy.executionMode,
+    ttlSec: policy.ttlSec,
   })
 
   return {
@@ -105,6 +119,8 @@ export async function holdForApproval({ cfg, store, registry, agent, tool, args,
     plan: planResult.payload,
     expiresAt,
     commandSha256,
+    executionMode: policy.executionMode,
+    ttlSec: policy.ttlSec,
     row,
   }
 }

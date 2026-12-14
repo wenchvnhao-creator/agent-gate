@@ -5,13 +5,36 @@
  * - chainHash：prev_hash + 事件内容 → 本事件哈希（与 receipt 的 prev/h 模型一致）；
  * - sha256Hex：令牌与命令指纹。
  */
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 
 export function canonicalJson(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value)
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
   const keys = Object.keys(value).sort()
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(',')}}`
+}
+
+export function newSalt() {
+  return randomBytes(16).toString('hex')
+}
+
+/** 口令散列：scrypt + 每账号独立盐；不存明文，不存可逆值。 */
+export function hashPassword(password, salt) {
+  return scryptSync(String(password), String(salt), 64).toString('hex')
+}
+
+export function verifyPassword(password, salt, expectedHex) {
+  try {
+    const actual = Buffer.from(hashPassword(password, salt), 'hex')
+    const expected = Buffer.from(String(expectedHex), 'hex')
+    return actual.length === expected.length && timingSafeEqual(actual, expected)
+  } catch {
+    return false
+  }
+}
+
+export function randomToken(bytes = 32) {
+  return randomBytes(bytes).toString('hex')
 }
 
 export function sha256Hex(text) {

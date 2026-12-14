@@ -11,7 +11,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-import { canonicalJson, chainHash, sha256Hex } from './hash.mjs'
+import { canonicalJson, chainHash, hashPassword, newSalt, randomToken, sha256Hex, verifyPassword } from './hash.mjs'
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS agents (
@@ -59,7 +59,63 @@ BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS approval_requests_no_delete
 BEFORE DELETE ON approval_requests
 BEGIN SELECT RAISE(ABORT, 'approval_requests is append-only'); END;
+CREATE TABLE IF NOT EXISTS approvers (
+  id TEXT PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL DEFAULT '',
+  password_salt TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_sha256 TEXT PRIMARY KEY,
+  approver_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS exec_tokens (
+  token_sha256 TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL,
+  command_sha256 TEXT NOT NULL,
+  issued_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS backup_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  sha256 TEXT NOT NULL DEFAULT '',
+  bytes INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS receipt_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_id TEXT NOT NULL,
+  md_path TEXT NOT NULL DEFAULT '',
+  html_path TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  exit_code INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_policies (
+  tool TEXT PRIMARY KEY,
+  execution_mode TEXT NOT NULL DEFAULT 'auto',
+  ttl_sec INTEGER NOT NULL DEFAULT 900,
+  enabled INTEGER NOT NULL DEFAULT 1
+);
 `
+
+/** 给已存在的库补列（M1 → M2 平滑升级）。 */
+const MIGRATIONS = [
+  ['approval_requests', 'execution_mode', "TEXT NOT NULL DEFAULT 'auto'"],
+  ['approval_requests', 'ttl_sec', 'INTEGER NOT NULL DEFAULT 900'],
+  ['approval_requests', 'confirmed_by', "TEXT NOT NULL DEFAULT ''"],
+  ['approval_requests', 'executed_at', "TEXT NOT NULL DEFAULT ''"],
+  ['approval_requests', 'exec_error', "TEXT NOT NULL DEFAULT ''"],
+]
 
 export class Store {
   constructor(dbPath) {
@@ -68,6 +124,10 @@ export class Store {
     this.db.exec('PRAGMA journal_mode=WAL;')
     this.db.exec('PRAGMA foreign_keys=ON;')
     this.db.exec(SCHEMA)
+    for (const [table, column, decl] of MIGRATIONS) {
+      const cols = this.db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
+      if (!cols.includes(column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`)
+    }
   }
 
   close() {
@@ -164,15 +224,35 @@ export class Store {
   }
 
   // ── approvals ─────────────────────────────────────────────
-  createApproval({ id, agentId, tool, args, commandSha256, planPath = '', plan = {}, createdAt, expiresAt }) {
+  createApproval({
+    id, agentId, tool, args, commandSha256, planPath = '', plan = {},
+    createdAt, expiresAt, executionMode = 'auto', ttlSec = 900,
+  }) {
     this.db
       .prepare(
         `INSERT INTO approval_requests
-         (id, agent_id, tool, arguments_json, command_sha256, plan_path, plan_json, status, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+         (id, agent_id, tool, arguments_json, command_sha256, plan_path, plan_json, status,
+          created_at, expires_at, execution_mode, ttl_sec)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
       )
       .run(id, agentId, tool, canonicalJson(args || {}), commandSha256, planPath,
-        JSON.stringify(plan), createdAt, expiresAt)
+        JSON.stringify(plan), createdAt, expiresAt, executionMode, ttlSec)
+    return this.getApproval(id)
+  }
+
+  /** 状态流转：pending → approved / rejected / expired，以及 confirmed / executed 标记。 */
+  updateApproval(id, fields) {
+    const allowed = ['status', 'approver_id', 'decided_at', 'confirmed_by', 'executed_at', 'exec_error']
+    const sets = []
+    const params = []
+    for (const key of allowed) {
+      if (fields[key] !== undefined) {
+        sets.push(`${key} = ?`)
+        params.push(fields[key])
+      }
+    }
+    if (!sets.length) return this.getApproval(id)
+    this.db.prepare(`UPDATE approval_requests SET ${sets.join(', ')} WHERE id = ?`).run(...params, id)
     return this.getApproval(id)
   }
 
@@ -188,6 +268,126 @@ export class Store {
         .all(status, limit)
     }
     return this.db.prepare('SELECT * FROM approval_requests ORDER BY created_at DESC LIMIT ?').all(limit)
+  }
+
+  // ── approvers（M2 简单账号 + 口令，M4 换 OIDC）──────────────
+  upsertApprover({ id, username, displayName = '', password, status = 'active' }) {
+    const existing = this.approverByUsername(username)
+    const salt = existing ? existing.password_salt : newSalt()
+    const hash = hashPassword(password, salt)
+    this.db
+      .prepare(
+        `INSERT INTO approvers (id, username, display_name, password_salt, password_hash, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET username=excluded.username, display_name=excluded.display_name,
+           password_salt=excluded.password_salt, password_hash=excluded.password_hash, status=excluded.status`,
+      )
+      .run(id, username, displayName, salt, hash, status, new Date().toISOString())
+    return this.approverByUsername(username)
+  }
+
+  approverByUsername(username) {
+    return this.db.prepare('SELECT * FROM approvers WHERE username = ?').get(String(username)) || null
+  }
+
+  approverById(id) {
+    return this.db.prepare('SELECT * FROM approvers WHERE id = ?').get(String(id)) || null
+  }
+
+  verifyApprover(username, password) {
+    const row = this.approverByUsername(username)
+    if (!row || row.status !== 'active') return null
+    return verifyPassword(password, row.password_salt, row.password_hash) ? row : null
+  }
+
+  createSession(approverId, ttlSec = 3600) {
+    const token = randomToken()
+    const now = new Date()
+    const expires = new Date(now.getTime() + ttlSec * 1000)
+    this.db
+      .prepare('INSERT INTO sessions (token_sha256, approver_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+      .run(sha256Hex(token), approverId, now.toISOString(), expires.toISOString())
+    return { token, expiresAt: expires.toISOString() }
+  }
+
+  sessionByToken(token) {
+    if (!token) return null
+    const row = this.db.prepare('SELECT * FROM sessions WHERE token_sha256 = ?').get(sha256Hex(token))
+    if (!row) return null
+    if (new Date(row.expires_at).getTime() < Date.now()) {
+      this.db.prepare('DELETE FROM sessions WHERE token_sha256 = ?').run(row.token_sha256)
+      return null
+    }
+    return row
+  }
+
+  // ── 一次性执行令牌（绑定 command_sha256 + TTL，防篡改与重放）──
+  createExecToken({ requestId, commandSha256, ttlSec = 900 }) {
+    const token = randomToken()
+    const now = new Date()
+    const expires = new Date(now.getTime() + ttlSec * 1000)
+    this.db
+      .prepare(
+        `INSERT INTO exec_tokens (token_sha256, request_id, command_sha256, issued_at, expires_at, used_at)
+         VALUES (?, ?, ?, ?, ?, '')`,
+      )
+      .run(sha256Hex(token), requestId, commandSha256, now.toISOString(), expires.toISOString())
+    return { token, expiresAt: expires.toISOString() }
+  }
+
+  /** 消费令牌：必须存在、未使用、未过期、request 与命令指纹都匹配。 */
+  consumeExecToken(token, requestId, commandSha256) {
+    if (!token) return { ok: false, reason: '缺少执行令牌' }
+    const row = this.db.prepare('SELECT * FROM exec_tokens WHERE token_sha256 = ?').get(sha256Hex(token))
+    if (!row) return { ok: false, reason: '执行令牌不存在' }
+    if (row.request_id !== requestId) return { ok: false, reason: '执行令牌与审批单不匹配' }
+    if (row.command_sha256 !== commandSha256) return { ok: false, reason: '执行令牌与命令指纹不符（疑似篡改）' }
+    if (row.used_at) return { ok: false, reason: '执行令牌已被使用（禁止重放）' }
+    if (new Date(row.expires_at).getTime() < Date.now()) return { ok: false, reason: '执行令牌已过期' }
+    this.db.prepare('UPDATE exec_tokens SET used_at = ? WHERE token_sha256 = ?').run(new Date().toISOString(), row.token_sha256)
+    return { ok: true, row }
+  }
+
+  // ── 版本管理（回滚页面数据源）────────────────────────────────
+  recordBackupVersion({ requestId, path, sha256 = '', bytes = 0, createdBy = '' }) {
+    this.db
+      .prepare(
+        `INSERT INTO backup_versions (request_id, path, sha256, bytes, created_at, created_by)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(requestId, path, sha256, Number(bytes) || 0, new Date().toISOString(), createdBy)
+  }
+
+  recordReceiptVersion({ requestId, mdPath = '', htmlPath = '', status = '', exitCode = 0 }) {
+    this.db
+      .prepare(
+        `INSERT INTO receipt_versions (request_id, md_path, html_path, status, exit_code, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(requestId, mdPath, htmlPath, status, Number(exitCode) || 0, new Date().toISOString())
+  }
+
+  listVersions(requestId) {
+    return {
+      backups: this.db.prepare('SELECT * FROM backup_versions WHERE request_id = ? ORDER BY id ASC').all(requestId),
+      receipts: this.db.prepare('SELECT * FROM receipt_versions WHERE request_id = ? ORDER BY id ASC').all(requestId),
+    }
+  }
+
+  // ── 工具策略（执行方式与 TTL，按工具配置）────────────────────
+  upsertToolPolicy({ tool, executionMode = 'auto', ttlSec = 900, enabled = true }) {
+    this.db
+      .prepare(
+        `INSERT INTO tool_policies (tool, execution_mode, ttl_sec, enabled) VALUES (?, ?, ?, ?)
+         ON CONFLICT(tool) DO UPDATE SET execution_mode=excluded.execution_mode,
+           ttl_sec=excluded.ttl_sec, enabled=excluded.enabled`,
+      )
+      .run(tool, executionMode, Number(ttlSec) || 900, enabled ? 1 : 0)
+    return this.getToolPolicy(tool)
+  }
+
+  getToolPolicy(tool) {
+    return this.db.prepare('SELECT * FROM tool_policies WHERE tool = ?').get(tool) || null
   }
 
   nextApprovalSeq(day) {

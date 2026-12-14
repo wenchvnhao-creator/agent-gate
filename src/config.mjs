@@ -6,7 +6,7 @@
  *   · 管理面（/approvals、/audit）没有 AGENT_GATE_ADMIN_TOKEN 就直接 403；
  *   · 内核路径（guardrail-kit / receipt）可覆盖，便于容器与测试。
  */
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -34,9 +34,30 @@ export function loadConfig(overrides = {}) {
     execTimeoutMs: Number(env('AGENT_GATE_EXEC_TIMEOUT_MS', '60000')),
     policyMode: env('AGENT_GATE_POLICY_MODE', ''),
     maxBodyBytes: Number(env('AGENT_GATE_MAX_BODY_BYTES', String(1024 * 1024))),
+    approversFile: resolve(env('AGENT_GATE_APPROVERS_FILE', join(ROOT, 'config', 'approvers.json'))),
+    sessionTtlSec: Number(env('AGENT_GATE_SESSION_TTL_SEC', '3600')),
+    webhookUrl: env('AGENT_GATE_WEBHOOK_URL', ''),
+    webhookTimeoutMs: Number(env('AGENT_GATE_WEBHOOK_TIMEOUT_MS', '5000')),
+    execEnvFile: env('AGENT_GATE_EXEC_ENV_FILE', ''),
+    execEnv: {},
     ...overrides,
   }
   return cfg
+}
+
+/** 服务端托管的生产凭据：只进 receipt 子进程环境，绝不回传给 Agent。 */
+export function loadExecEnv(cfg) {
+  if (!cfg.execEnvFile) return {}
+  if (!existsSync(cfg.execEnvFile)) {
+    throw new Error(`找不到 AGENT_GATE_EXEC_ENV_FILE：${cfg.execEnvFile}`)
+  }
+  const raw = JSON.parse(readFileSync(cfg.execEnvFile, 'utf8'))
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('AGENT_GATE_EXEC_ENV_FILE 必须是 JSON 对象（键为环境变量名）')
+  }
+  const out = {}
+  for (const [key, value] of Object.entries(raw)) out[String(key)] = String(value)
+  return out
 }
 
 export function assertReady(cfg) {

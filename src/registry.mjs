@@ -40,24 +40,46 @@ export class Registry {
     return this.tools[name] || null
   }
 
-  /** 渲染下游执行 argv（不含 shell）。 */
-  argvFor(name, args) {
+  /**
+   * 渲染下游执行 argv（不含 shell）。
+   * reserved 由网关注入（__request_id / __backup_to / __store 等），优先级高于 Agent 参数，
+   * 防止 Agent 控制输出路径与事实源位置。
+   */
+  argvFor(name, args, reserved = {}) {
     const spec = this.get(name)
     if (!spec) return null
-    return renderArgv(spec.argv, args || {})
+    return renderArgv(spec.argv, { ...(args || {}), ...reserved })
   }
 
-  /** 渲染审批用的影响预览配置（precheck/preview 为 argv，receipt 侧再 shlex 还原）。 */
-  planFor(name, args) {
+  /**
+   * 渲染审批与受控执行所需的配置。
+   * precheck/preview/backup/verify 为 argv（receipt 侧 shlex 还原）；backup_to 为路径模板。
+   */
+  planFor(name, args, reserved = {}) {
     const spec = this.get(name)
     if (!spec || !spec.plan) return null
     const plan = spec.plan
+    const merged = { ...(args || {}), ...reserved }
+    const asArgv = (value) => (Array.isArray(value) ? renderArgv(value, merged) : null)
     return {
-      precheck: Array.isArray(plan.precheck) ? renderArgv(plan.precheck, args || {}) : null,
-      preview: Array.isArray(plan.preview) ? renderArgv(plan.preview, args || {}) : null,
+      precheck: asArgv(plan.precheck),
+      preview: asArgv(plan.preview),
+      backup: asArgv(plan.backup),
+      verify: asArgv(plan.verify),
+      backupTo: typeof plan.backup_to === 'string' ? renderArgv([plan.backup_to], merged)[0] : '',
       expectHits: plan.expect_hits === undefined ? null : plan.expect_hits,
       rollback: plan.rollback || '',
       scope: plan.scope || 'record-only',
+    }
+  }
+
+  /** 工具级默认执行方式与 TTL（可被 tool_policies 表覆盖）。 */
+  defaultsFor(name) {
+    const spec = this.get(name)
+    if (!spec) return { executionMode: 'auto', ttlSec: 900 }
+    return {
+      executionMode: spec.execution_mode || 'auto',
+      ttlSec: Number(spec.ttl_sec) > 0 ? Number(spec.ttl_sec) : 900,
     }
   }
 
