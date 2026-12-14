@@ -61,7 +61,9 @@ Agent ──ask──▶ 挂起 + receipt plan 影响预览 + 审批单 REQ-xxx�
 | POST | `/rollback/:id/ack` | 人工回滚后留痕（系统不自动回滚） |
 
 **安全链（任一不满足即 fail-closed）**：状态必须 `approved` → 重新计算命令指纹并与审批单比对 →
-一次性令牌（存在/未用/未过期/指纹匹配）→ 生产凭据只来自 `AGENT_GATE_EXEC_ENV_FILE`，绝不回传 Agent。
+**锁定执行时的命中数**（`expect_hits: auto` 时取审批方案里的 `observed_hits`，数据漂移即拒绝）→
+一次性令牌（存在/未用/未过期/指纹匹配）→ 生产凭据只来自 `AGENT_GATE_EXEC_ENV_FILE`，绝不回传 Agent →
+执行后生成单文件 HTML 回执并记入版本管理。
 
 ## 三、三条路由
 
@@ -164,7 +166,7 @@ docker compose up --build
 ## 八、测试
 
 ```bash
-node --test test/*.test.mjs     # 41 条：M1 端到端 18 + M2 端到端 12 + 单元 11
+node --test test/*.test.mjs     # 46 条：M1 端到端 18 + M2 端到端 17 + 单元 11
 ```
 
 M1 覆盖：无 Token 401 / DDL deny / 带 WHERE DML 生成审批单与 plan.md / allow 转发 /
@@ -174,7 +176,8 @@ M1 覆盖：无 Token 401 / DDL deny / 带 WHERE DML 生成审批单与 plan.md 
 M2 覆盖：登录与登出 / auto 批准即执行并闭环 / 四眼原则（责任人审批·确认·执行均被拒）/
 manual 一次性令牌与重放被拒 / dual 双人确认 / 审批后篡改参数被拒（GATE-TAMPERED）/
 过期不可批准 + 一键重新申请 + 临近过期提示 / 拒绝后不可再批 / 回读失败未闭环且不自动回滚 +
-回滚留痕 / 零凭据外泄 / Webhook 事件与失败不阻塞 / 审批单详情字段。
+回滚留痕 / 零凭据外泄 + 凭据确实注入子进程 / Webhook 事件与失败不阻塞 / 审批单详情字段 /
+**数据漂移防护（observed_hits 锁定）** / **HTML 回执落盘** / 非法 JSON 返回 400。
 
 ---
 

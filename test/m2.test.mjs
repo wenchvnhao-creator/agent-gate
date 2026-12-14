@@ -7,9 +7,23 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { adminGet, callTool, defaultTools, login, OWNER_ID, post, SECRET, startGate } from './helpers.mjs'
+
+const PRECHECK_ALWAYS_OK =
+  "import json,sys;d=json.load(open(sys.argv[1]));print('hits='+str(sum(1 for x in d['items'] if ' ' in x['name'])))"
+
+/** 让 precheck 始终 exit 0（只输出 hits=N），用于精确验证 --expect-hits 锁定。 */
+function driftTools() {
+  const tools = defaultTools()
+  const t = tools.tools['db.execute']
+  t.execution_mode = 'manual'
+  t.plan.precheck = ['python3', '-c', PRECHECK_ALWAYS_OK, '{data}']
+  t.plan.expect_hits = 'auto'
+  return tools
+}
 
 const DML = "UPDATE users SET status='x' WHERE id = 1"
 
@@ -288,4 +302,96 @@ test('审批单详情：包含执行方式、TTL 与过期提示字段', async (
   assert.equal(body.approval.ttl_sec, 900)
   assert.equal(typeof body.approval.expires_in_sec, 'number')
   assert.equal(body.approval.expired, false)
+})
+
+
+test('数据漂移防护：执行时锁定审批方案的 observed_hits，命中数变化即拒绝', async (t) => {
+  const gate = await startGate({ tools: driftTools() })
+  t.after(() => gate.cleanup())
+  const held = await hold(gate)
+  assert.equal(held.payload.plan.observed_hits, 1)
+
+  const bob = await login(gate, 'bob', 'bob-password-123')
+  const approved = await post(gate, `/approvals/${held.payload.request_id}/approve`, {}, bob.token)
+  assert.ok(approved.body.exec_token)
+
+  // 审批后数据漂移：多出一条待改记录 → 预检 hits 从 1 变成 2
+  const current = JSON.parse(readFileSync(gate.data, 'utf8'))
+  current.items.push({ id: 2, name: 'another bad name' })
+  writeFileSync(gate.data, JSON.stringify(current))
+
+  const executed = await post(
+    gate,
+    `/approvals/${held.payload.request_id}/execute`,
+    { exec_token: approved.body.exec_token },
+    bob.token,
+  )
+  assert.equal(executed.status, 409)
+  assert.equal(executed.body.execution.ok, false)
+  assert.match(executed.body.execution.message, /命中数与期望不符/)
+  const after = JSON.parse(readFileSync(gate.data, 'utf8'))
+  assert.equal(after.items.filter((x) => x.name.includes(' ')).length, 2, '漂移后不得执行任何变更')
+})
+
+test('审批方案缺少 observed_hits → GATE-NO-EXPECT-HITS（fail-closed）', async (t) => {
+  const tools = defaultTools()
+  tools.tools['db.execute'].plan.expect_hits = 'auto'
+  const gate = await startGate({ tools })
+  t.after(() => gate.cleanup())
+  const held = await hold(gate)
+  gate.ctx.store.db
+    .prepare('UPDATE approval_requests SET plan_json = ? WHERE id = ?')
+    .run('{}', held.payload.request_id)
+  const bob = await login(gate, 'bob', 'bob-password-123')
+  const approved = await post(gate, `/approvals/${held.payload.request_id}/approve`, {}, bob.token)
+  assert.equal(approved.status, 409)
+  assert.equal(approved.body.execution.ruleId, 'GATE-NO-EXPECT-HITS')
+})
+
+test('受控执行生成 HTML 回执并记入版本管理', async (t) => {
+  const gate = await startGate()
+  t.after(() => gate.cleanup())
+  const held = await hold(gate)
+  const bob = await login(gate, 'bob', 'bob-password-123')
+  const approved = await post(gate, `/approvals/${held.payload.request_id}/approve`, {}, bob.token)
+  assert.equal(approved.status, 200)
+  const html = approved.body.execution.htmlReceiptPath
+  assert.ok(html && html.endsWith('.html'))
+  assert.equal(existsSync(html), true, 'HTML 回执文件必须真实存在')
+  assert.match(readFileSync(html, 'utf8'), /<!DOCTYPE html>/)
+
+  const rollback = await adminGet(gate, `/rollback/${held.payload.request_id}`)
+  assert.equal(rollback.body.receipt_versions[0].html_path, html)
+})
+
+test('服务端托管凭据确实注入 receipt 子进程，但不出现在 Agent 返回中', async (t) => {
+  const tools = defaultTools()
+  tools.tools['db.execute'].inputSchema.properties.probe = { type: 'string' }
+  tools.tools['db.execute'].plan.verify = [
+    'python3', '-c',
+    "import os,sys;open(sys.argv[1],'w').write(os.environ.get('RECEIPT_TEST_DB_PASSWORD',''))",
+    '{probe}',
+  ]
+  const gate = await startGate({ tools })
+  t.after(() => gate.cleanup())
+  const probe = join(gate.dir, 'probe.txt')
+  const held = await hold(gate, { probe })
+  const bob = await login(gate, 'bob', 'bob-password-123')
+  const approved = await post(gate, `/approvals/${held.payload.request_id}/approve`, {}, bob.token)
+  assert.equal(approved.status, 200, JSON.stringify(approved.body))
+  assert.equal(readFileSync(probe, 'utf8'), SECRET, 'receipt 子进程必须拿到托管凭据')
+  assert.ok(!JSON.stringify(approved.body).includes(SECRET), '响应中不得回显凭据')
+})
+
+test('非法 JSON 请求体返回 400 而不是 500', async (t) => {
+  const gate = await startGate()
+  t.after(() => gate.cleanup())
+  const res = await fetch(`${gate.url}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{not-json',
+  })
+  assert.equal(res.status, 400)
+  const body = await res.json()
+  assert.match(body.error, /合法 JSON/)
 })

@@ -9,7 +9,7 @@ import { Registry } from './registry.mjs'
 import { createGateServer } from './server.mjs'
 import { Store } from './store.mjs'
 
-const VERSION = '0.1.0'
+const VERSION = '0.1.1'
 
 function seedAgents(store, file) {
   if (!existsSync(file)) {

@@ -59,7 +59,11 @@ function readBody(req, maxBytes) {
 async function readJson(req, maxBytes) {
   const raw = await readBody(req, maxBytes)
   if (!raw.trim()) return {}
-  return JSON.parse(raw)
+  try {
+    return JSON.parse(raw)
+  } catch {
+    throw Object.assign(new Error('请求体不是合法 JSON'), { statusCode: 400 })
+  }
 }
 
 export function createGateServer(ctx) {
