@@ -9,6 +9,8 @@
  * 网关原生工具（只读）：
  *   receipt_plan / gate_search_audit / gate_approval_status / gate_audit_verify
  */
+import { dirname, join } from 'node:path'
+
 import { holdForApproval } from './approval.mjs'
 import { notify } from './notify.mjs'
 import { execute } from './executor.mjs'
@@ -138,6 +140,8 @@ export function createMcpHandler(ctx) {
         out: String(args.out),
         ticketId: args.ticket_id ? String(args.ticket_id) : '',
         by: agent.name || agent.id,
+        logDir: join(dirname(cfg.db), 'logs'),
+        cwd: cfg.receiptCwd,
       })
       audit(agent, 'plan', { tool: name, payload: { ok: result.ok, exit_code: result.exitCode, path: args.out } })
       if (!result.payload) {

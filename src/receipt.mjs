@@ -60,8 +60,15 @@ export function runReceipt(cfg, argv, { timeoutMs, extraEnv } = {}) {
 }
 
 /** 调 receipt plan --json 生成影响预览（只读，不写事实源、不改数据）。 */
-export async function receiptPlan(cfg, { intent, precheckArgv, expectHits, previewArgv, rollback, scope, out, ticketId, by, commandArgv }) {
+export async function receiptPlan(
+  cfg,
+  { intent, precheckArgv, expectHits, previewArgv, rollback, scope, out, ticketId, by, commandArgv, logDir, cwd },
+) {
   const argv = ['plan', '--json', '--intent', intent, '--rollback', rollback, '--scope', scope, '--out', out]
+  // 日志目录必须按网关隔离：receipt 的日志文件名是固定的（plan-precheck.out.log），
+  // 留空会落到 receipt 仓库共享目录，并发时互相覆盖导致「预检未报告命中数」。
+  if (logDir) argv.push('--log-dir', logDir)
+  if (cwd) argv.push('--cwd', cwd)
   if (precheckArgv) argv.push('--precheck', precheckArgv)
   if (expectHits !== undefined && expectHits !== null && expectHits !== '') argv.push('--expect-hits', String(expectHits))
   if (previewArgv) argv.push('--preview', previewArgv)
