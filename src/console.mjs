@@ -234,7 +234,7 @@ function expiryPopup(rows, csrf, canReapply) {
   return `<div class="popup" role="dialog" aria-label="过期提示"><h3>⏰ 过期提示</h3><ul>${items.join('')}</ul></div>`
 }
 
-export function pageApprovals({ approvals, user, csrf, canAdmin = false }) {
+export function pageApprovals({ approvals, user, csrf, canAdmin = false, flash = '' }) {
   const list = approvals.map((a) => {
     const plan = a.plan || {}
     const hits = `${plan.observed_hits === undefined ? '—' : plan.observed_hits}${plan.expect_hits !== undefined && plan.expect_hits !== 'auto' ? ` / 期望 ${plan.expect_hits}` : ''}`
@@ -270,7 +270,7 @@ export function pageApprovals({ approvals, user, csrf, canAdmin = false }) {
     </table>
   </div>
   ${canAdmin ? '<p class="muted">当前为管理员会话：如需审批，请用审批人账号登录。</p>' : ''}`
-  return layout({ title: '审批收件箱', user, csrf, active: 'approvals', body })
+  return layout({ title: '审批收件箱', user, csrf, active: 'approvals', body, flash })
 }
 
 function renderPlan(plan) {

@@ -187,6 +187,7 @@ test('manual 模式：批准页显示一次性令牌与执行按钮；重放被�
   const approved = await browser.post(`/ui/approvals/${held.payload.request_id}/approve`, { _csrf: csrf })
   assert.equal(approved.status, 200)
   assert.match(approved.html, /执行令牌只显示这一次/)
+  assert.match(approved.html, new RegExp(`action="/ui/approvals/${held.payload.request_id}/execute"`))
   const tokenMatch = /name="exec_token" value="([0-9a-f]+)"/.exec(approved.html)
   assert.ok(tokenMatch, '批准页必须带一次性执行令牌')
 
@@ -224,6 +225,7 @@ test('dual 模式：审批人批准后，另一位责任人确认并执行', asy
 
   const confirmed = await carol.post(`/ui/approvals/${held.payload.request_id}/confirm`, { _csrf: carolCsrf })
   assert.equal(confirmed.status, 200)
+  assert.match(confirmed.html, new RegExp(`action="/ui/approvals/${held.payload.request_id}/execute"`))
   const tokenMatch = /name="exec_token" value="([0-9a-f]+)"/.exec(confirmed.html)
   assert.ok(tokenMatch)
   const executed = await carol.post(`/ui/approvals/${held.payload.request_id}/execute`, {
