@@ -1,0 +1,12 @@
+{
+  "agents": [
+    {
+      "id": "agent-claude-code",
+      "name": "claude-code",
+      "owner_id": "user:alice",
+      "token": "replace-me-with-a-long-random-token",
+      "env": "prod",
+      "status": "active"
+    }
+  ]
+}

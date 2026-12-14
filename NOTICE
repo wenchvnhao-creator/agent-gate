@@ -1,0 +1,8 @@
+agent-gate
+Copyright 2026 the receipt project authors
+
+This software is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It is the platform layer that wires guardrail-kit (policy) and receipt (execution gate)
+into an MCP security gateway. It contains no client source code and no client-identifying
+information.

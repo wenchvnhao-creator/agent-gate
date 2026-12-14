@@ -1,0 +1,18 @@
+services:
+  agent-gate:
+    build:
+      context: ..
+      dockerfile: agent-gate/Dockerfile
+    image: agent-gate:0.1.0
+    ports:
+      - "8787:8787"
+    environment:
+      AGENT_GATE_HOST: "0.0.0.0"
+      AGENT_GATE_PORT: "8787"
+      AGENT_GATE_ADMIN_TOKEN: "${AGENT_GATE_ADMIN_TOKEN:?请在 .env 里设置管理令牌}"
+      AGENT_GATE_POLICY_MODE: "enforce"
+      AGENT_GATE_APPROVAL_TTL_SEC: "900"
+    volumes:
+      - ./data:/data
+      - ./config/agents.json:/data/agents.json:ro
+    restart: unless-stopped
