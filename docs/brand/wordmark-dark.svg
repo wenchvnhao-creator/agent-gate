@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" fill="none">
+  <defs>
+    <linearGradient id="canvas-d" x1="0" y1="0" x2="1200" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D0D11"/>
+      <stop offset="50%" stop-color="#121218"/>
+      <stop offset="100%" stop-color="#09090C"/>
+    </linearGradient>
+    <radialGradient id="glow-d" cx="22%" cy="50%" r="45%">
+      <stop offset="0%" stop-color="#D4AF6A" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#09090C" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="48" y1="32" x2="208" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6E6C2"/>
+      <stop offset="50%" stop-color="#D4AF6A"/>
+      <stop offset="100%" stop-color="#9A7432"/>
+    </linearGradient>
+    <linearGradient id="silver" x1="56" y1="48" x2="180" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="65%" stop-color="#CBD5E1"/>
+      <stop offset="100%" stop-color="#64748B"/>
+    </linearGradient>
+    <linearGradient id="word-gold" x1="720" y1="110" x2="1020" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAF0D7"/>
+      <stop offset="52%" stop-color="#D4AF6A"/>
+      <stop offset="100%" stop-color="#B08942"/>
+    </linearGradient>
+    <linearGradient id="line-gold" x1="340" y1="0" x2="1060" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D4AF6A" stop-opacity="0.45"/>
+      <stop offset="65%" stop-color="#D4AF6A" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#D4AF6A" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="1196" height="356" rx="24" fill="url(#canvas-d)"/>
+  <rect x="2" y="2" width="1196" height="356" rx="24" fill="url(#glow-d)"/>
+  <rect x="2" y="2" width="1196" height="356" rx="24" stroke="#D4AF6A" stroke-opacity="0.20" stroke-width="1.2"/>
+
+  <!-- 左侧极简雕塑 Logo -->
+  <g transform="translate(106, 82) scale(0.765)">
+    <rect x="6" y="6" width="244" height="244" rx="54" fill="#101015" stroke="url(#gold)" stroke-opacity="0.28" stroke-width="1.5"/>
+    <path d="M108 42 C124 30 148 32 162 46 C146 42 132 45 120 55 C114 50 110 46 108 42 Z" fill="#C83E3B"/>
+    <path d="M80 76 C84 56 100 46 118 46 C130 46 140 52 146 62 L134 72 C126 66 116 64 104 66 L80 76 Z" fill="url(#silver)"/>
+    <path d="M90 80 C94 94 106 102 120 100 C128 99 135 94 139 86" stroke="url(#gold)" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M56 206 C58 152 68 122 96 110 C106 106 116 106 124 108 L108 206 C88 206 70 206 56 206 Z" fill="url(#silver)" opacity="0.92"/>
+    <path d="M68 134 C82 118 98 112 116 110" stroke="url(#gold)" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M132 106 C154 102 178 106 196 116 C198 156 190 190 162 214 C134 196 124 162 126 116 C126 110 128 107 132 106 Z"
+          fill="#111218" stroke="url(#gold)" stroke-width="6.5" stroke-linejoin="round"/>
+    <path d="M162 118 V200" stroke="url(#gold)" stroke-width="2" stroke-opacity="0.45" stroke-linecap="round"/>
+    <path d="M142 138 C142 130 150 126 162 126 C174 126 182 130 182 138 V164 C182 176 173 186 162 192 C151 186 142 176 142 164 Z"
+          stroke="url(#gold)" stroke-width="2.5" stroke-opacity="0.72"/>
+    <rect x="155" y="150" width="14" height="14" rx="2.5" fill="#C83E3B"/>
+  </g>
+
+  <!-- 高定艺术字：AGENT | GATE（宽字距 + 极细金线门缝 + 右侧朱砂小印） -->
+  <g font-family="'Didot', 'Bodoni 72', 'Playfair Display', 'Georgia', 'Times New Roman', serif">
+    <text x="348" y="192" font-size="78" font-weight="500" letter-spacing="14" fill="#F4F4F5">AGENT</text>
+    <!-- 极细垂直金线（门缝） -->
+    <line x1="704" y1="126" x2="704" y2="202" stroke="url(#word-gold)" stroke-width="1.8"/>
+    <text x="734" y="192" font-size="78" font-weight="600" letter-spacing="14" fill="url(#word-gold)">GATE</text>
+  </g>
+
+  <!-- 右侧一枚克制的朱砂方印（守） -->
+  <g transform="translate(1038, 134)">
+    <rect x="0" y="0" width="34" height="34" rx="5" fill="#C83E3B"/>
+    <text x="17" y="24" text-anchor="middle" font-family="'Songti SC', 'STSong', 'PingFang SC', serif" font-size="20" font-weight="700" fill="#FAF0D7">守</text>
+  </g>
+
+  <line x1="350" y1="224" x2="1072" y2="224" stroke="url(#line-gold)" stroke-width="1"/>
+  <text x="350" y="256"
+        font-family="ui-monospace, 'SF Mono', Menlo, monospace"
+        font-size="14" font-weight="500" letter-spacing="4.2" fill="#8E929E">
+    AGENT PREPARES  ·  HUMAN EXECUTES  ·  RECEIPT PROVES
+  </text>
+</svg>

@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/wordmark-light.svg" />
+    <img alt="agent-gate" src="docs/brand/wordmark-dark.svg" width="100%" />
+  </picture>
+</p>
+
 # agent-gate
 
 > **MCP 安全网关**：让 Agent 只能「准备证据」，由人「扣扳机」，一切留痕。

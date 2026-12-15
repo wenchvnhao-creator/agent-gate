@@ -561,6 +561,7 @@ export function layout({
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf" content="${esc(csrf || '')}">
 <title>${esc(title)} · agent-gate</title>
+<link rel="icon" type="image/svg+xml" href="/ui/static/logo.svg">
 <script src="/ui/static/theme.js"></script>
 <link rel="stylesheet" href="/ui/static/app.css">
 </head>
@@ -568,7 +569,7 @@ export function layout({
 <div class="app">
   <aside class="sidebar">
     <a class="brand" href="/ui/">
-      <span class="brand-mark">${icon('shield-check')}</span>
+      <img class="brand-mark" src="/ui/static/logo.svg" alt="agent-gate" style="background:none;box-shadow:none">
       <span><span class="brand-name">agent-gate</span><br><span class="brand-sub">MCP 安全网关</span></span>
     </a>
     <nav class="nav" aria-label="主导航">
@@ -611,13 +612,14 @@ export function pageLogin({ error = '', tab = 'approver', version = '' } = {}) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · agent-gate</title>
+<link rel="icon" type="image/svg+xml" href="/ui/static/logo.svg">
 <script src="/ui/static/theme.js"></script>
 <link rel="stylesheet" href="/ui/static/app.css">
 </head>
 <body>
 <div class="auth">
   <section class="auth-hero">
-    <div class="hero-brand"><span class="brand-mark">${icon('shield-check')}</span> agent-gate</div>
+    <div class="hero-brand"><img class="brand-mark" src="/ui/static/logo.svg" alt="agent-gate" style="background:none;box-shadow:none"> agent-gate</div>
     <h1>Agent 只出方案，<br>由人扣扳机，全程可审计。</h1>
     <p class="hero-sub">MCP 安全网关：拦截红线操作，把高危变更变成「影响预览 + 人工审批 + 服务端受控执行」，每一次动作都写入只追加的哈希链审计。</p>
     <div class="hero-points">

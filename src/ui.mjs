@@ -27,6 +27,7 @@ const STATIC_FILES = {
   '/ui/static/app.css': { file: 'console.css', type: 'text/css; charset=utf-8' },
   '/ui/static/app.js': { file: 'console.js', type: 'application/javascript; charset=utf-8' },
   '/ui/static/theme.js': { file: 'theme.js', type: 'application/javascript; charset=utf-8' },
+  '/ui/static/logo.svg': { file: '../docs/brand/logo-mark.svg', type: 'image/svg+xml; charset=utf-8' },
 }
 
 function parseCookies(req) {
