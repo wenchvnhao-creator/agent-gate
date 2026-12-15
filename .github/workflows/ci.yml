@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # agent-gate 依赖两个同级内核仓库：按并列目录检出，与本地/文档中的布局一致
+      - name: Checkout receipt (sibling)
+        uses: actions/checkout@v4
+        with:
+          repository: wenchvnhao-creator/receipt
+          path: receipt
+          fetch-depth: 1
+
+      - name: Checkout guardrail-kit (sibling)
+        uses: actions/checkout@v4
+        with:
+          repository: wenchvnhao-creator/guardrail-kit
+          path: guardrail-kit
+          fetch-depth: 1
+
+      - name: Checkout agent-gate
+        uses: actions/checkout@v4
+        with:
+          path: agent-gate
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check Python
+        run: python3 --version
+
+      - name: Unit + end-to-end tests (82)
+        working-directory: agent-gate
+        run: node --test test/*.test.mjs
+
+      - name: Version consistency (package.json / CHANGELOG / tags)
+        working-directory: agent-gate
+        run: npm run version:check
+
+      - name: Release / PII self-check
+        run: python3 receipt/tools/release_check.py agent-gate

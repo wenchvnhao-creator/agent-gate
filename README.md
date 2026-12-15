@@ -2,7 +2,7 @@
 
 > **MCP 安全网关**：让 Agent 只能「准备证据」，由人「扣扳机」，一切留痕。
 
-[English](#english) | 中文
+[English](#english) | 中文 · [![CI](https://github.com/wenchvnhao-creator/agent-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/wenchvnhao-creator/agent-gate/actions/workflows/ci.yml)
 
 `agent-gate` 是 [receipt](https://github.com/wenchvnhao-creator/receipt)（执行闸门 + 回执）与
 [guardrail-kit](https://github.com/wenchvnhao-creator/guardrail-kit)（策略判定）之上的**平台层**：
