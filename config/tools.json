@@ -1,39 +1,88 @@
 {
+  "auto_approve": {
+    "max_hits": 5,
+    "scopes": [
+      "record-only"
+    ],
+    "rules": [
+      "G7"
+    ]
+  },
   "tools": {
     "db.execute": {
       "description": "Execute one SQL statement against the managed database. High-risk statements are gated by policy and require human approval.",
       "execution_mode": "auto",
       "ttl_sec": 900,
-      "argv": ["python3", "adapters/db_exec.py", "{sql}"],
+      "argv": [
+        "python3",
+        "adapters/db_exec.py",
+        "{sql}"
+      ],
       "inputSchema": {
         "type": "object",
         "properties": {
-          "sql": { "type": "string", "description": "A single SQL statement." },
-          "ticket_id": { "type": "string", "description": "Optional external ticket id." }
+          "sql": {
+            "type": "string",
+            "description": "A single SQL statement."
+          },
+          "ticket_id": {
+            "type": "string",
+            "description": "Optional external ticket id."
+          }
         },
-        "required": ["sql"],
+        "required": [
+          "sql"
+        ],
         "additionalProperties": false
       },
       "plan": {
-        "precheck": ["python3", "adapters/precheck.py", "{sql}"],
-        "preview": ["python3", "adapters/preview.py", "{sql}"],
-        "backup": ["python3", "adapters/backup.py", "{sql}", "{__backup_to}"],
+        "precheck": [
+          "python3",
+          "adapters/precheck.py",
+          "{sql}"
+        ],
+        "preview": [
+          "python3",
+          "adapters/preview.py",
+          "{sql}"
+        ],
+        "backup": [
+          "python3",
+          "adapters/backup.py",
+          "{sql}",
+          "{__backup_to}"
+        ],
         "backup_to": "{__backup_to}",
-        "verify": ["python3", "adapters/verify.py", "{sql}"],
+        "verify": [
+          "python3",
+          "adapters/verify.py",
+          "{sql}"
+        ],
         "expect_hits": "auto",
         "rollback": "按备份 CSV 还原（receipt adapter 生成的 backup.sh 产物）",
         "scope": "record-only"
-      }
+      },
+      "approval_mode": "human"
     },
     "fs.read": {
       "description": "Read a file from the workspace (read-only).",
-      "argv": ["/bin/cat", "{path}"],
+      "argv": [
+        "/bin/cat",
+        "{path}"
+      ],
       "inputSchema": {
         "type": "object",
-        "properties": { "path": { "type": "string" } },
-        "required": ["path"],
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
         "additionalProperties": false
-      }
+      },
+      "approval_mode": "human"
     }
   }
 }

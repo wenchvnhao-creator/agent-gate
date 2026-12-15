@@ -35,7 +35,10 @@ CREATE TABLE IF NOT EXISTS approval_requests (
   approver_id TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   decided_at TEXT NOT NULL DEFAULT '',
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  approval_mode TEXT NOT NULL DEFAULT 'human',
+  rule_id TEXT NOT NULL DEFAULT '',
+  ai_reason TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS audit_events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,7 +107,8 @@ CREATE TABLE IF NOT EXISTS tool_policies (
   tool TEXT PRIMARY KEY,
   execution_mode TEXT NOT NULL DEFAULT 'auto',
   ttl_sec INTEGER NOT NULL DEFAULT 900,
-  enabled INTEGER NOT NULL DEFAULT 1
+  enabled INTEGER NOT NULL DEFAULT 1,
+  approval_mode TEXT NOT NULL DEFAULT 'human'
 );
 `
 
@@ -115,6 +119,11 @@ const MIGRATIONS = [
   ['approval_requests', 'confirmed_by', "TEXT NOT NULL DEFAULT ''"],
   ['approval_requests', 'executed_at', "TEXT NOT NULL DEFAULT ''"],
   ['approval_requests', 'exec_error', "TEXT NOT NULL DEFAULT ''"],
+  // M3.2：审批方式（human / ai）+ 触发规则 + AI 判定说明
+  ['approval_requests', 'approval_mode', "TEXT NOT NULL DEFAULT 'human'"],
+  ['approval_requests', 'rule_id', "TEXT NOT NULL DEFAULT ''"],
+  ['approval_requests', 'ai_reason', "TEXT NOT NULL DEFAULT ''"],
+  ['tool_policies', 'approval_mode', "TEXT NOT NULL DEFAULT 'human'"],
 ]
 
 export class Store {
@@ -292,23 +301,23 @@ export class Store {
   // ── approvals ─────────────────────────────────────────────
   createApproval({
     id, agentId, tool, args, commandSha256, planPath = '', plan = {},
-    createdAt, expiresAt, executionMode = 'auto', ttlSec = 900,
+    createdAt, expiresAt, executionMode = 'auto', ttlSec = 900, approvalMode = 'human', ruleId = '',
   }) {
     this.db
       .prepare(
         `INSERT INTO approval_requests
          (id, agent_id, tool, arguments_json, command_sha256, plan_path, plan_json, status,
-          created_at, expires_at, execution_mode, ttl_sec)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+          created_at, expires_at, execution_mode, ttl_sec, approval_mode, rule_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
       )
       .run(id, agentId, tool, canonicalJson(args || {}), commandSha256, planPath,
-        JSON.stringify(plan), createdAt, expiresAt, executionMode, ttlSec)
+        JSON.stringify(plan), createdAt, expiresAt, executionMode, ttlSec, approvalMode, ruleId)
     return this.getApproval(id)
   }
 
   /** 状态流转：pending → approved / rejected / expired，以及 confirmed / executed 标记。 */
   updateApproval(id, fields) {
-    const allowed = ['status', 'approver_id', 'decided_at', 'confirmed_by', 'executed_at', 'exec_error']
+    const allowed = ['status', 'approver_id', 'decided_at', 'confirmed_by', 'executed_at', 'exec_error', 'ai_reason']
     const sets = []
     const params = []
     for (const key of allowed) {
@@ -441,14 +450,14 @@ export class Store {
   }
 
   // ── 工具策略（执行方式与 TTL，按工具配置）────────────────────
-  upsertToolPolicy({ tool, executionMode = 'auto', ttlSec = 900, enabled = true }) {
+  upsertToolPolicy({ tool, executionMode = 'auto', ttlSec = 900, enabled = true, approvalMode = 'human' }) {
     this.db
       .prepare(
-        `INSERT INTO tool_policies (tool, execution_mode, ttl_sec, enabled) VALUES (?, ?, ?, ?)
+        `INSERT INTO tool_policies (tool, execution_mode, ttl_sec, enabled, approval_mode) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(tool) DO UPDATE SET execution_mode=excluded.execution_mode,
-           ttl_sec=excluded.ttl_sec, enabled=excluded.enabled`,
+           ttl_sec=excluded.ttl_sec, enabled=excluded.enabled, approval_mode=excluded.approval_mode`,
       )
-      .run(tool, executionMode, Number(ttlSec) || 900, enabled ? 1 : 0)
+      .run(tool, executionMode, Number(ttlSec) || 900, enabled ? 1 : 0, approvalMode)
     return this.getToolPolicy(tool)
   }
 

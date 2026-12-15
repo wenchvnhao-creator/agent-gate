@@ -1,6 +1,6 @@
 {
   "name": "agent-gate",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "MCP security gateway: authenticate agents, enforce guardrail-kit policy, hold risky calls for human approval, and audit everything in an append-only hash-chained store.",
   "type": "module",
   "license": "Apache-2.0",

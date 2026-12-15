@@ -61,7 +61,13 @@ function seedToolPolicies(store, registry) {
   for (const name of registry.names()) {
     if (store.getToolPolicy(name)) continue
     const defaults = registry.defaultsFor(name)
-    store.upsertToolPolicy({ tool: name, executionMode: defaults.executionMode, ttlSec: defaults.ttlSec, enabled: true })
+    store.upsertToolPolicy({
+      tool: name,
+      executionMode: defaults.executionMode,
+      ttlSec: defaults.ttlSec,
+      enabled: true,
+      approvalMode: defaults.approvalMode || 'human',
+    })
     count += 1
   }
   return count

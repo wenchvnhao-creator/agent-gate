@@ -106,6 +106,12 @@ function modeShort(mode) {
   return MODE_SHORT[mode] || mode || '—'
 }
 
+export const AI_APPROVER_ID = 'ai-approver'
+export function approverLabel(id) {
+  if (!id) return '—'
+  return id === AI_APPROVER_ID ? 'AI 审批官' : id
+}
+
 const RULE_LABEL = {
   G1: '生产库 DDL 红线',
   G2: '无 WHERE 的 UPDATE/DELETE',
@@ -172,6 +178,7 @@ const ACTION_META = {
   agent_upserted: { tone: 'blue', icon: 'users', verb: '保存 Agent' },
   agent_status_changed: { tone: 'blue', icon: 'users', verb: '变更 Agent 状态' },
   tool_policy_updated: { tone: 'blue', icon: 'sliders', verb: '更新工具策略' },
+  ai_approval_fallback: { tone: 'amber', icon: 'shield', verb: 'AI 转人工' },
   receipt_viewed: { tone: 'gray', icon: 'file', verb: '查看回执' },
   html_receipt_failed: { tone: 'amber', icon: 'alert', verb: 'HTML 回执生成失败' },
   notify_failed: { tone: 'amber', icon: 'alert', verb: '通知发送失败' },
@@ -233,7 +240,10 @@ export function humanizeEvent(event, ctx = {}) {
   const payload = parseJson(event.payload_json, {})
   const meta = actionMeta(event.action)
   const approval = event.request_id ? approvals[event.request_id] : null
-  const actorName = (event.actor_id && approvers[event.actor_id]) || event.actor_id || ''
+  const actorName =
+    event.actor_id === AI_APPROVER_ID
+      ? 'AI 审批官'
+      : (event.actor_id && approvers[event.actor_id]) || event.actor_id || ''
   const agent = event.agent_id && event.agent_id !== 'gateway' && event.agent_id !== 'anonymous' ? event.agent_id : ''
   const tool = event.tool || (approval && approval.tool) || ''
   const rule = ruleLabel(event.rule_id)
@@ -269,8 +279,17 @@ export function humanizeEvent(event, ctx = {}) {
       detailParts.push(rule, summary)
       break
     case 'approval_approved':
-      title = `${actorName || '审批人'} 批准了 ${req || '审批单'}`
-      detailParts.push(`执行方式：${modeShort(payload.mode || (approval && approval.execution_mode))}`)
+      if (payload.auto_approved || event.actor_id === AI_APPROVER_ID) {
+        title = `AI 审批官 自动批准了 ${req || '审批单'}`
+        detailParts.push(payload.ai_reason || `执行方式：${modeShort(payload.mode || (approval && approval.execution_mode))}`)
+      } else {
+        title = `${actorName || '审批人'} 批准了 ${req || '审批单'}`
+        detailParts.push(`执行方式：${modeShort(payload.mode || (approval && approval.execution_mode))}`)
+      }
+      break
+    case 'ai_approval_fallback':
+      title = `AI 审批官未自动批准 ${req || '审批单'}，已转人工审批`
+      detailParts.push((payload.reasons || []).join('；'))
       break
     case 'approval_rejected':
       title = `${actorName || '审批人'} 拒绝了 ${req || '审批单'}`
@@ -335,8 +354,12 @@ export function humanizeEvent(event, ctx = {}) {
       title = `Agent ${payload.agent_id || ''} 状态 → ${payload.status || ''}`
       break
     case 'tool_policy_updated':
-      title = `工具 ${payload.tool || tool || ''} 执行策略更新`
-      detailParts.push(`执行方式 ${payload.execution_mode || ''}`, `TTL ${payload.ttl_sec ?? ''} 秒`)
+      title = `工具 ${payload.tool || tool || ''} 策略更新`
+      detailParts.push(
+        `执行方式 ${payload.execution_mode || ''}`,
+        `审批方式 ${payload.approval_mode === 'ai' ? 'AI 自动审批' : '人工审批'}`,
+        `TTL ${payload.ttl_sec ?? ''} 秒`,
+      )
       break
     case 'receipt_viewed':
       title = `${actorName || '用户'} 查看回执 ${payload.file || ''}`
@@ -660,6 +683,12 @@ function approvalCard(a, csrf, { compact = false } = {}) {
     ? `<div class="timer-bar${a.expiring_soon ? ' warn' : ''}" data-expires="${esc(a.expires_at)}" data-total="${esc(a.ttl_sec || 900)}" style="width:120px"><span style="width:100%"></span></div>`
     : ''
   const tag = a.expiring_soon ? '<span class="badge b-amber"><span class="dot"></span>即将过期</span>' : ''
+  const aiChip =
+    a.approver_id === AI_APPROVER_ID
+      ? '<span class="badge b-accent"><span class="dot"></span>AI 自动批准</span>'
+      : a.approval_mode === 'ai'
+        ? `<span class="badge b-amber"><span class="dot"></span>${a.status === 'pending' ? 'AI 转人工' : 'AI 审批'}</span>`
+        : ''
   const title = `${esc(a.args && a.args.sql ? short(a.args.sql, 66) : short(argsText, 66))}`
   return `<div class="qcard${a.expiring_soon ? ' urgent' : ''}">
     <div class="qmain">
@@ -670,6 +699,7 @@ function approvalCard(a, csrf, { compact = false } = {}) {
         <span class="chip">${esc(modeShort(a.execution_mode))}</span>
         ${a.plan && a.plan.ticket_ref ? `<span class="chip">${esc(a.plan.ticket_ref)}</span>` : ''}
         <span>${esc(relTime(a.created_at))}</span>
+        ${aiChip}
         ${tag}
       </div>
       <div class="qcode">${esc(argsText || '（无参数）')}</div>
@@ -892,16 +922,20 @@ export function pageApprovalDetail({
   const expected = plan.expect_hits !== undefined && plan.expect_hits !== null && plan.expect_hits !== 'auto' ? plan.expect_hits : null
   const hitsMismatch = observed !== null && expected !== null && observed !== expected
   const agent = agentName || a.agent_id
+  const aiApproved = a.approver_id === AI_APPROVER_ID
+  const aiMode = a.approval_mode === 'ai'
+  const aiFallback = aiMode && a.status === 'pending'
+  const approverText = approverLabel(a.approver_id)
 
   // 生命周期步骤
   let steps
-  if (pending) steps = [['done', '发起', agent], ['done', '预检通过', observed !== null ? `命中 ${observed}` : ''], ['active', '等待审批', a.expiring_soon ? '即将过期' : ''], ['', '备份与执行', modeShort(a.execution_mode)], ['', '回执闭环', '']]
+  if (pending) steps = [['done', '发起', agent], ['done', '预检通过', observed !== null ? `命中 ${observed}` : ''], ['active', aiFallback ? '等待人工审批' : '等待审批', aiFallback ? 'AI 未能自动批准' : a.expiring_soon ? '即将过期' : ''], ['', '备份与执行', modeShort(a.execution_mode)], ['', '回执闭环', '']]
   else if (a.status === 'expired') steps = [['done', '发起', agent], ['done', '预检通过', observed !== null ? `命中 ${observed}` : ''], ['error', '已过期', '不自动延期'], ['', '备份与执行', ''], ['', '回执闭环', '']]
-  else if (a.status === 'rejected') steps = [['done', '发起', agent], ['done', '预检通过', observed !== null ? `命中 ${observed}` : ''], ['error', '已拒绝', a.approver_id || ''], ['', '备份与执行', ''], ['', '回执闭环', '']]
-  else if (approved) steps = [['done', '发起', agent], ['done', '预检通过', observed !== null ? `命中 ${observed}` : ''], ['done', '已批准', a.approver_id || ''], ['active', dualWaiting ? '等待第二人确认' : '等待执行', modeShort(a.execution_mode)], ['', '回执闭环', '']]
+  else if (a.status === 'rejected') steps = [['done', '发起', agent], ['done', '预检通过', observed !== null ? `命中 ${observed}` : ''], ['error', '已拒绝', approverText], ['', '备份与执行', ''], ['', '回执闭环', '']]
+  else if (approved) steps = [['done', '发起', agent], ['done', '预检通过', observed !== null ? `命中 ${observed}` : ''], ['done', aiApproved ? 'AI 自动批准' : '已批准', approverText], ['active', dualWaiting ? '等待第二人确认' : '等待执行', modeShort(a.execution_mode)], ['', '回执闭环', '']]
   else if (a.status === 'executed') {
     const closed = !a.exec_error
-    steps = [['done', '发起', agent], ['done', '预检通过', observed !== null ? `命中 ${observed}` : ''], ['done', '已批准', a.approver_id || ''], ['done', '备份与执行', a.executed_at ? fmtTime(a.executed_at) : ''], [closed ? 'done' : 'error', closed ? '回执闭环' : '执行未闭环', closed ? '' : '已留回执']]
+    steps = [['done', '发起', agent], ['done', '预检通过', observed !== null ? `命中 ${observed}` : ''], ['done', aiApproved ? 'AI 自动批准' : '已批准', approverText], ['done', '备份与执行', a.executed_at ? fmtTime(a.executed_at) : ''], [closed ? 'done' : 'error', closed ? '回执闭环' : '执行未闭环', closed ? '' : '已留回执']]
   } else steps = [['active', '发起', agent], ['', '预检通过', ''], ['', '等待审批', ''], ['', '备份与执行', ''], ['', '回执闭环', '']]
   const stepper = `<div class="stepper">${steps
     .map(([cls, label, sub]) => `<div class="step ${cls}"><span class="node">${cls === 'done' ? icon('check') : cls === 'error' ? icon('x') : ''}</span><span class="st-label">${esc(label)}</span><span class="st-sub">${esc(sub || '')}</span></div>`)
@@ -934,6 +968,10 @@ export function pageApprovalDetail({
   checks.push(`<div class="check pass">${icon('check-circle')}<span><b>受控执行已就绪：</b>预检 → 备份 → 执行 → 回读；生产凭据只在服务端，Agent 零接触</span></div>`)
   checks.push(`<div class="check pass">${icon('check-circle')}<span><b>留证与回滚：</b>失败也出回执；系统不自动回滚，备份与回滚包可追溯</span></div>`)
   decisionBody += `<div><div class="section-label">安全自检</div><div class="checklist">${checks.join('')}</div></div>`
+  if (aiMode) {
+    const aiPass = aiApproved
+    decisionBody += `<div class="msg ${aiPass ? 'msg-info' : 'msg-warn'} mb-0">${icon('shield')}<div><b>审批方式：AI 自动审批</b><br>${esc(a.ai_reason || (aiPass ? 'AI 审批官已自动批准' : 'AI 未能自动批准，已转人工'))}</div></div>`
+  }
 
   if (pending && canAct) {
     if (isOwner) {
@@ -985,6 +1023,7 @@ export function pageApprovalDetail({
     <div class="drawer-body">
       <table class="kv"><tbody>
         <tr><th>工具参数</th><td><code>${esc(JSON.stringify(a.args || {}))}</code></td></tr>
+        <tr><th>审批方式</th><td>${aiMode ? 'AI 自动审批（ai-approver）' : '人工审批'}${a.rule_id ? ` · 触发规则 ${esc(a.rule_id)}` : ''}</td></tr>
         <tr><th>命令指纹</th><td><code>${esc(a.command_sha256 || '')}</code></td></tr>
         <tr><th>预检命令</th><td><code>${esc((plan.precheck || []).join(' ') || '—')}</code></td></tr>
         <tr><th>预览命令</th><td><code>${esc((plan.preview || []).join(' ') || '—')}</code></td></tr>
@@ -1006,13 +1045,15 @@ export function pageApprovalDetail({
   <div class="breadcrumb"><a href="/ui/approvals">审批收件箱</a><span class="sep">/</span><span>${esc(a.id)}</span></div>
   <div class="cockpit-head">
     <div class="lead">
-      <div class="cockpit-title">${esc(agent)} 申请执行 <span class="tool">${esc(a.tool)}</span>${a.status === 'pending' ? '，等待人工拍板' : ''}</div>
+      <div class="cockpit-title">${esc(agent)} 申请执行 <span class="tool">${esc(a.tool)}</span>${pending ? '，等待人工拍板' : aiApproved ? '，AI 审批官已自动批准' : ''}</div>
       <div class="row" style="gap:8px">
         ${statusBadge(a.status)}
         <span class="chip">${esc(a.id)}</span>
         <span class="chip">${esc(modeLabel(a.execution_mode))}</span>
-        ${a.approver_id ? `<span class="chip">批准人 ${esc(a.approver_id)}</span>` : ''}
-        ${a.confirmed_by ? `<span class="chip">确认人 ${esc(a.confirmed_by)}</span>` : ''}
+        ${aiMode ? `<span class="chip">审批方式 AI 自动</span>` : '<span class="chip">审批方式 人工</span>'}
+        ${aiApproved ? `<span class="badge b-accent"><span class="dot"></span>AI 自动批准</span>` : aiFallback ? `<span class="badge b-amber"><span class="dot"></span>AI 转人工</span>` : ''}
+        ${a.approver_id ? `<span class="chip">批准人 ${esc(approverText)}</span>` : ''}
+        ${a.confirmed_by ? `<span class="chip">确认人 ${esc(approverLabel(a.confirmed_by))}</span>` : ''}
         <span class="muted small">创建于 ${esc(fmtTime(a.created_at))}</span>
       </div>
     </div>
@@ -1395,7 +1436,7 @@ export function pageRollbackDetail({ pkg, user, csrf, flash = '', shell = {} }) 
 }
 
 // ── 策略与接入 ─────────────────────────────────────────────
-export function pagePolicies({ state, stats, agents, tools, user, csrf, flash = '', shell = {}, mcpEndpoint = '', createdToken = '', createdAgentId = '' }) {
+export function pagePolicies({ state, stats, agents, tools, user, csrf, flash = '', shell = {}, mcpEndpoint = '', createdToken = '', createdAgentId = '', autoApprove = { configured: false } }) {
   const modeBadge = state.mode === 'enforce'
     ? '<span class="badge b-green"><span class="dot"></span>enforce（执行拦截）</span>'
     : '<span class="badge b-amber"><span class="dot"></span>dry-run（只记不拦）</span>'
@@ -1430,7 +1471,11 @@ export function pagePolicies({ state, stats, agents, tools, user, csrf, flash = 
       <td>${form(
         `/ui/tools/${encodeURIComponent(t.tool)}`,
         `<div class="row" style="gap:6px">
-          <select class="input" name="execution_mode" style="width:auto;height:30px">
+          <select class="input" name="approval_mode" style="width:auto;height:30px" title="审批方式">
+            <option value="human"${t.approval_mode !== 'ai' ? ' selected' : ''}>👤 人工审批</option>
+            <option value="ai"${t.approval_mode === 'ai' ? ' selected' : ''}>🤖 AI 自动审批</option>
+          </select>
+          <select class="input" name="execution_mode" style="width:auto;height:30px" title="执行方式">
             <option value="auto"${t.execution_mode === 'auto' ? ' selected' : ''}>auto · 批准即执行</option>
             <option value="manual"${t.execution_mode === 'manual' ? ' selected' : ''}>manual · 手动触发</option>
             <option value="dual"${t.execution_mode === 'dual' ? ' selected' : ''}>dual · 双人确认</option>
@@ -1532,9 +1577,36 @@ export function pagePolicies({ state, stats, agents, tools, user, csrf, flash = 
   </div>
 
   <div class="card">
-    <div class="card-head"><h2>${icon('sliders')} 工具策略</h2><span class="hint">按工具配置执行方式与有效期</span></div>
+    <div class="card-head"><h2>${icon('shield')} 审批方式与 AI 审批官</h2><span class="hint">按工具配置：人工审批 / AI 自动审批</span></div>
+    <div class="grid grid-2">
+      <div>
+        <div class="checklist">
+          <div class="check pass">${icon('check-circle')}<span><b>人工审批（默认）</b>：审批单进入收件箱，由审批人按四眼原则批准/拒绝；批准后按执行方式（auto/manual/dual）落地。</span></div>
+          <div class="check pass">${icon('check-circle')}<span><b>AI 自动审批</b>：由「AI 审批官」按下方条件判定——<b>全部满足才自动批准</b>并走与人工完全相同的受控执行链路；任一不满足即 <b>fail-closed 转人工</b>（AI 不自动拒绝）。</span></div>
+          <div class="check pass">${icon('check-circle')}<span><b>可审计</b>：AI 审批官署名固定为 <code>ai-approver</code>，每次自动批准 / 转人工的判定与理由都写入只追加审计。</span></div>
+        </div>
+      </div>
+      <div>
+        <div class="section-label">AI 自动审批条件（tools.json → auto_approve）</div>
+        ${
+          autoApprove.configured
+            ? `<table class="kv"><tbody>
+                <tr><th>命中数上限</th><td>observed_hits ≤ <b>${esc(autoApprove.maxHits)}</b> 行</td></tr>
+                <tr><th>允许影响范围</th><td>${esc((autoApprove.scopes || []).join(' / '))}</td></tr>
+                <tr><th>允许触发规则</th><td>${esc((autoApprove.rules || []).join(' / '))}</td></tr>
+                <tr><th>执行方式前提</th><td>仅 <code>auto</code>（批准即执行）；manual / dual 一律转人工</td></tr>
+                <tr><th>不满足时</th><td>自动转人工审批（不自动拒绝）</td></tr>
+              </tbody></table>`
+            : `<div class="msg msg-warn mb-0">${icon('alert')}<div>未配置 <code>auto_approve</code>：即使把工具设为 AI 自动审批，也会 <b>fail-closed 转人工</b>。请在 <code>config/tools.json</code> 顶层补充 <code>auto_approve: { max_hits, scopes, rules }</code>。</div></div>`
+        }
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>${icon('sliders')} 工具策略</h2><span class="hint">按工具配置审批方式、执行方式与有效期</span></div>
     <div class="table-wrap"><table class="tbl">
-      <thead><tr><th>工具</th><th>执行方式 / TTL</th></tr></thead>
+      <thead><tr><th>工具</th><th>审批方式 / 执行方式 / TTL</th></tr></thead>
       <tbody>${toolRows || '<tr><td colspan="2" class="muted">暂无登记工具</td></tr>'}</tbody>
     </table></div>
   </div>

@@ -9,6 +9,34 @@
 - 每次发布：更新本文件顶部 + `package.json` → 全量测试 → 打注释标签 `vX.Y.Z` → `npm run version:check`。
 - 说明：本文件自 v0.2.0 起补录，v0.1.0 / v0.1.1 条目为按 git 提交追溯整理。
 
+## v0.4.0（2026-12-15）· M3.2 审批方式：人工审批 / AI 自动审批
+
+> 补上最初方案中「可定义 AI 自动审批或人工审批」的要求：此前只实现了执行方式（auto/manual/dual），
+> 审批始终由人工完成；本版新增按工具配置的**审批方式**。
+
+### 新增
+
+- **审批方式 `approval_mode`**（按工具配置，`human` 默认 / `ai`）：
+  - `human`：审批单进入收件箱，由审批人按四眼原则批准/拒绝（行为与之前一致）；
+  - `ai`：由内置 **AI 审批官**（`ai-approver`）按 `auto_approve` 条件判定，全部满足才自动批准并走与人工
+    完全相同的受控执行链路；任一不满足即 **fail-closed 转人工**（不做 AI 自动拒绝）。
+- **AI 自动审批条件**（`config/tools.json` 顶层 `auto_approve`）：
+  `max_hits`（`observed_hits ≤ max_hits`）、`scopes`（影响范围白名单）、`rules`（触发规则白名单），
+  且要求 `execution_mode = auto`（`manual`/`dual` 需要人来拿执行令牌，AI 不代持 → 转人工）；
+  未配置 `auto_approve` 时一律 fail-closed 转人工。
+- **留痕**：AI 审批官署名固定 `ai-approver`；`approval_approved` 事件带 `auto_approved: true` 与判定理由；
+  未通过写 `ai_approval_fallback`（含逐条原因）；审批单记录 `approval_mode` / `rule_id` / `ai_reason`。
+- **MCP 返回**：AI 自动批准并执行后返回 `action: "allow"`、`auto_approved: true`、执行状态与回执路径；
+  转人工时返回 `ai_fallback: [原因…]` 并在 `next_step` 说明。
+- **控制台**：新增「审批方式与 AI 审批官」卡片（当前条件 + 前提 + 失败策略）；工具策略表新增
+  「人工审批 / AI 自动审批」选择；收件箱、详情页、时间线展示「AI 自动批准 / AI 转人工 / AI 审批官」标记与理由。
+- **`GET /audit`（JSON API）支持过滤**：`action` / `agent_id` / `rule_id` / `term` / `since` / `until`。
+- 数据库平滑迁移：`approval_requests` 新增 `approval_mode` / `rule_id` / `ai_reason`，`tool_policies` 新增 `approval_mode`。
+
+### 测试
+
+- 71 → **79 条**（新增 AI 审批端到端 8 条）。
+
 ## v0.3.0（2026-12-15）· 控制台重设计：现代极简安全台
 
 ### 新增

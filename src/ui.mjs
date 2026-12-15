@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
 import { holdForApproval, resolveToolPolicy } from './approval.mjs'
+import { maybeAutoApprove } from './auto_approve.mjs'
 import * as views from './console.mjs'
 import { esc } from './console.mjs'
 import { randomToken } from './hash.mjs'
@@ -283,7 +284,13 @@ export function createUiHandler(ctx, actions) {
     const agents = store.listAgents().map((a) => ({ id: a.id, name: a.name, owner_id: a.owner_id, status: a.status }))
     const tools = registry.names().map((name) => {
       const t = resolveToolPolicy(store, registry, name)
-      return { tool: name, execution_mode: t.executionMode, ttl_sec: t.ttlSec, enabled: t.enabled }
+      return {
+        tool: name,
+        execution_mode: t.executionMode,
+        ttl_sec: t.ttlSec,
+        enabled: t.enabled,
+        approval_mode: t.approvalMode,
+      }
     })
     const html = views.pagePolicies({
       state,
@@ -297,6 +304,7 @@ export function createUiHandler(ctx, actions) {
       mcpEndpoint: mcpEndpoint(user.req),
       createdToken,
       createdAgentId,
+      autoApprove: registry.autoApprove || { configured: false, maxHits: null, scopes: [], rules: [] },
     })
     return sendHtml(res, status, html)
   }
@@ -439,11 +447,30 @@ export function createUiHandler(ctx, actions) {
           expires_at: held.expiresAt,
           execution_mode: held.executionMode,
         })
+        const aiResult = await maybeAutoApprove({ cfg, store, registry, request: store.getApproval(held.id), audit })
+        if (aiResult.attempted && aiResult.approved) {
+          const exec = aiResult.execution
+          return sendJson(res, 200, {
+            ok: true,
+            action: 'auto_approved',
+            request_id: held.id,
+            auto_approved: true,
+            execution: exec,
+            message: exec.ok
+              ? `AI 审批官已自动批准并闭环执行 ${held.id}（命中 ${aiResult.checks.observed_hits} ≤ ${aiResult.checks.max_hits}）`
+              : `AI 审批官已自动批准 ${held.id}，但执行未闭环；系统不自动回滚，请人工排查`,
+          })
+        }
+        const fallback = aiResult.attempted && aiResult.fallback ? aiResult.reasons : null
         return sendJson(res, 200, {
           ok: true,
           action: 'ask',
           request_id: held.id,
-          message: `已生成待审批单 ${held.id}，去审批收件箱体验 60 秒决策`,
+          approval_mode: held.approvalMode || 'human',
+          ...(fallback ? { ai_fallback: fallback } : {}),
+          message: fallback
+            ? `已生成待审批单 ${held.id}；AI 审批官未能自动批准（${fallback.join('；')}），已转人工审批`
+            : `已生成待审批单 ${held.id}，去审批收件箱体验 60 秒决策`,
         })
       }
       return sendJson(res, 400, { ok: false, error: 'action 只能是 deny 或 ask' })
@@ -881,15 +908,23 @@ export function createUiHandler(ctx, actions) {
         const toolName = decodeURIComponent(toolPolicy[1])
         const mode = String(form.execution_mode || '')
         const ttl = Number(form.ttl_sec)
+        const current = resolveToolPolicy(store, registry, toolName)
+        const approvalMode = form.approval_mode === undefined ? current.approvalMode : String(form.approval_mode)
         if (!['auto', 'manual', 'dual'].includes(mode)) {
           return sendHtml(res, 400, views.pageError({ status: 400, message: '执行方式只能是 auto / manual / dual' }))
+        }
+        if (!['human', 'ai'].includes(approvalMode)) {
+          return sendHtml(res, 400, views.pageError({ status: 400, message: '审批方式只能是 human（人工审批）或 ai（AI 自动审批）' }))
         }
         if (!Number.isFinite(ttl) || ttl < 30) {
           return sendHtml(res, 400, views.pageError({ status: 400, message: 'TTL 必须 ≥ 30 秒' }))
         }
-        store.upsertToolPolicy({ tool: toolName, executionMode: mode, ttlSec: Math.round(ttl), enabled: true })
-        audit('tool_policy_updated', { actorId: 'admin', payload: { tool: toolName, execution_mode: mode, ttl_sec: Math.round(ttl) } })
-        return redirect(res, `/ui/policies?msg=${encodeURIComponent(`工具 ${toolName} 的执行方式/TTL 已更新`)}&tone=ok`)
+        store.upsertToolPolicy({ tool: toolName, executionMode: mode, ttlSec: Math.round(ttl), enabled: true, approvalMode })
+        audit('tool_policy_updated', {
+          actorId: 'admin',
+          payload: { tool: toolName, execution_mode: mode, ttl_sec: Math.round(ttl), approval_mode: approvalMode },
+        })
+        return redirect(res, `/ui/policies?msg=${encodeURIComponent(`工具 ${toolName} 的审批方式/执行方式/TTL 已更新`)}&tone=ok`)
       }
     }
 

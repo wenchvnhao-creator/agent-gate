@@ -46,6 +46,27 @@ Agent ──ask──▶ 挂起 + receipt plan 影响预览 + 审批单 REQ-xxx�
         回执 + 备份版本 + 回执版本入库；失败也出回执，**不自动回滚**
 ```
 
+### 审批方式：人工审批 / AI 自动审批（按工具配置）
+
+`approval_mode`（`human` 默认 / `ai`）决定 `ask` 级调用由谁批准：
+
+| 审批方式 | 行为 |
+|---|---|
+| **`human`（人工审批，默认）** | 审批单进入收件箱，由审批人按四眼原则批准/拒绝；批准后按 `execution_mode`（auto/manual/dual）落地 |
+| **`ai`（AI 自动审批）** | 由内置 **AI 审批官**（`ai-approver`）按 `auto_approve` 条件判定：**全部满足才自动批准**并走与人工完全相同的受控执行链路；任一不满足即 **fail-closed 转人工**（不做 AI 自动拒绝） |
+
+AI 自动审批条件（`config/tools.json` 顶层 `auto_approve`，缺省 = 不启用 → 一律转人工）：
+
+```json
+{ "auto_approve": { "max_hits": 5, "scopes": ["record-only"], "rules": ["G7"] } }
+```
+
+- 条件：`observed_hits ≤ max_hits` **且** `scope ∈ scopes` **且** 触发规则 `∈ rules` **且** `execution_mode = auto`
+  （`manual` / `dual` 需要人来拿执行令牌，AI 不代持 → 自动转人工）；
+- 署名与留痕：AI 审批官固定署名 `ai-approver`；`approval_approved` 事件带 `auto_approved: true` 与判定理由；
+  未通过时写 `ai_approval_fallback`（含逐条原因）；控制台详情页、收件箱、审计时间线都会标注「AI 自动批准 / AI 转人工」；
+- 行为可预测、可审计（确定性策略）；后续可替换为外部 LLM 审批器，接口与审计不变。
+
 **审批面接口**
 
 | 方法 | 路径 | 说明 |
@@ -81,7 +102,8 @@ Agent ──ask──▶ 挂起 + receipt plan 影响预览 + 审批单 REQ-xxx�
    ├─ /ui/rollback         回滚与快照：备份/回执版本、4 步人工回滚指引、命令模板、留痕（不自动回滚）
    └─ /ui/policies         策略与接入：模式切换（切 enforce 二次确认 + 7 天「本会拦截」统计）、
                            Agent 接入向导（一键复制 MCP 配置）、allow-hosts、protected-paths、
-                           Agent 令牌（只显示一次）、按工具配置执行方式与 TTL、内置规则速览
+                           Agent 令牌（只显示一次）、**审批方式与 AI 审批官**（条件说明 + 按工具配置
+                           人工/AI 审批、执行方式与 TTL）、内置规则速览
 ```
 
 **控制台安全**：
@@ -170,7 +192,7 @@ docker compose up --build
 | `AGENT_GATE_HOST` / `AGENT_GATE_PORT` | `127.0.0.1` / `8787` | 监听地址（容器内用 `0.0.0.0`） |
 | `AGENT_GATE_DB` | `./data/agent-gate.sqlite` | 中心审计库（SQLite，WAL） |
 | `AGENT_GATE_ADMIN_TOKEN` | 空 | 管理面令牌；**不设置则 `/approvals`、`/audit` 一律 403** |
-| `AGENT_GATE_TOOLS_FILE` | `./config/tools.json` | 下游工具注册表 |
+| `AGENT_GATE_TOOLS_FILE` | `./config/tools.json` | 下游工具注册表；顶层 `auto_approve` 配置 AI 自动审批条件，工具级 `approval_mode` 选 `human`/`ai` |
 | `AGENT_GATE_WORKDIR` | agent-gate 根目录 | 下游工具与预检/备份/回读命令的工作目录（相对路径的基准） |
 | `AGENT_GATE_AGENTS_FILE` | `./config/agents.json` | Agent 名单（令牌入库只存 sha256） |
 | `AGENT_GATE_POLICY_MODE` | 空 | `enforce` / `dry-run`；留空时跟随 `guardrail-kit/state/mode.json`（控制台切换），文件缺失默认 `enforce` |
@@ -201,11 +223,11 @@ docker compose up --build
 
 | 组件 | 版本 | 标签 | 说明 |
 |---|---|---|---|
-| **agent-gate** | **v0.3.0** | `v0.3.0` | 本仓库：MCP 网关 + 审批闭环 + 受控执行 + 重设计治理控制台 |
+| **agent-gate** | **v0.4.0** | `v0.4.0` | 本仓库：MCP 网关 + 审批闭环（人工/AI 审批）+ 受控执行 + 治理控制台 |
 | receipt | v1.0.1 | `v1.0.1` | 执行闸门与回执（依赖其 `run` / `plan` / `show --json` 契约与 `--html`） |
 | guardrail-kit | v0.1.8 | `v0.1.8` | 策略判定（依赖其规则表与 `setAuditSink`，需 ≥ v0.1.7） |
 
-**里程碑与版本对照**：M1 → `v0.1.0`；M2 + M2.1 → `v0.1.1`；M3 → `v0.2.0`；M3.1 控制台重设计 → `v0.3.0`；M4 起 → `v0.4.0+`。
+**里程碑与版本对照**：M1 → `v0.1.0`；M2 + M2.1 → `v0.1.1`；M3 → `v0.2.0`；M3.1 控制台重设计 → `v0.3.0`；M3.2 审批方式（AI/人工）→ `v0.4.0`；M4 起 → `v0.5.0+`。
 
 ### 规则
 
@@ -226,7 +248,7 @@ docker compose up --build
 ## 十、测试
 
 ```bash
-node --test test/*.test.mjs     # 71 条：M1 端到端 18 + M2 端到端 18 + M3 11 + 控制台重设计 9 + 版本/CLI 4 + 单元 11
+node --test test/*.test.mjs     # 79 条：M1 18 + M2 18 + M3 11 + 控制台重设计 9 + AI 审批 8 + 版本/CLI 4 + 单元 11
 npm run version:check           # 版本一致性：package.json / CHANGELOG.md / git 标签
 ```
 
@@ -251,11 +273,16 @@ JSON API 未受影响。
 沙盒演练（deny 只写审计、ask 生成真实待审批单、无 CSRF 403、未登录不可用）/ 回滚 4 步指引 /
 策略接入向导（MCP 配置片段含新令牌）/ 审批人导航不显示管理入口与权限跳转。
 
+AI 审批覆盖：条件满足自动批准并受控执行闭环 / 命中数超限转人工（人工仍可批准）/
+manual 执行方式转人工 / 范围或规则不匹配转人工 / 未配置 auto_approve fail-closed 转人工 /
+默认人工审批不受影响 / 控制台切换审批方式并标注 AI 审批官 / 沙盒演练在 AI 模式下自动闭环。
+
 ---
 
 ## 十一、边界
 
 - 审批人是**简单账号 + 口令**（M4 换 OIDC/SAML）；无 RBAC，审批人可见全部待审批单；
+- AI 审批官是**确定性策略**（`auto_approve` 条件），不是外部 LLM；不自动拒绝，只做「条件满足自动批准 / 否则转人工」；
 - 控制台为服务端渲染（总览 + 审批 + 审计 + 回滚 + 策略 5 个视图），无前端框架、无 WebSocket 推送（8s 轻量轮询）、无移动端专门适配；
 - 单进程、单库、无多租户；中心审计为 SQLite MVP，存储接口已抽离，可换 PostgreSQL；
 - **不自动回滚**：只提供回滚页、回滚包与版本管理，回滚由人工执行并留痕；

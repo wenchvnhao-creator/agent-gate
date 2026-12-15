@@ -27,6 +27,7 @@ export function resolveToolPolicy(store, registry, tool) {
     executionMode: row ? row.execution_mode : defaults.executionMode,
     ttlSec: row ? Number(row.ttl_sec) || 900 : defaults.ttlSec,
     enabled: row ? Boolean(row.enabled) : true,
+    approvalMode: row ? row.approval_mode || 'human' : defaults.approvalMode || 'human',
   }
 }
 
@@ -114,6 +115,8 @@ export async function holdForApproval({ cfg, store, registry, agent, tool, args,
     expiresAt,
     executionMode: policy.executionMode,
     ttlSec: policy.ttlSec,
+    approvalMode: policy.approvalMode,
+    ruleId: verdict.ruleId || '',
   })
 
   return {
@@ -125,6 +128,8 @@ export async function holdForApproval({ cfg, store, registry, agent, tool, args,
     commandSha256,
     executionMode: policy.executionMode,
     ttlSec: policy.ttlSec,
+    approvalMode: policy.approvalMode,
+    ruleId: verdict.ruleId || '',
     row,
   }
 }

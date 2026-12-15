@@ -23,6 +23,7 @@ const PREVIEW_CODE = "import json,sys;print(json.load(open(sys.argv[1]))['items'
 
 export function defaultTools() {
   return {
+    auto_approve: { max_hits: 5, scopes: ['record-only'], rules: ['G7'] },
     tools: {
       'fs.read': {
         description: 'read a file',

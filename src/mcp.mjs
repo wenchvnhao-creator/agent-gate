@@ -12,6 +12,7 @@
 import { dirname, join } from 'node:path'
 
 import { holdForApproval } from './approval.mjs'
+import { maybeAutoApprove } from './auto_approve.mjs'
 import { notify } from './notify.mjs'
 import { execute } from './executor.mjs'
 import { receiptPlan } from './receipt.mjs'
@@ -113,8 +114,8 @@ export function createMcpHandler(ctx) {
     try {
       store.appendAudit({
         ts: new Date().toISOString(),
-        agentId: agent ? agent.id : 'anonymous',
-        actorId: (agent && agent.owner_id) || '',
+        agentId: extra.agentId || (agent ? agent.id : 'anonymous'),
+        actorId: extra.actorId !== undefined ? extra.actorId : (agent && agent.owner_id) || '',
         action,
         tool: extra.tool || '',
         ruleId: extra.ruleId || '',
@@ -303,6 +304,42 @@ export function createMcpHandler(ctx) {
         expires_at: held.expiresAt,
         execution_mode: held.executionMode,
       })
+
+      // 审批方式 = ai：由 AI 审批官按 auto_approve 条件判定；不满足则 fail-closed 转人工
+      const aiResult = await maybeAutoApprove({
+        cfg,
+        store,
+        registry,
+        request: store.getApproval(held.id),
+        audit: (action, extra) => audit(agent, action, extra),
+      })
+      if (aiResult.attempted && aiResult.approved) {
+        const exec = aiResult.execution
+        return toolResult(
+          {
+            ...base,
+            action: 'allow',
+            auto_approved: true,
+            approval_mode: 'ai',
+            approver: 'ai-approver',
+            ok: exec.ok,
+            executed: true,
+            request_id: held.id,
+            execution_mode: held.executionMode,
+            exit_code: exec.exitCode,
+            status: exec.status,
+            message: exec.message,
+            receipt_path: exec.receiptPath,
+            html_receipt_path: exec.htmlReceiptPath,
+            backup_sha256: exec.backupSha256,
+            next_step: exec.ok
+              ? `AI 审批官已自动批准并完成受控执行（审批单 ${held.id}，已生成回执）。`
+              : `AI 审批官已自动批准，但受控执行未闭环（审批单 ${held.id}）；系统不自动回滚，请人工排查。`,
+          },
+          !exec.ok,
+        )
+      }
+      const fallback = aiResult.attempted && aiResult.fallback ? aiResult.reasons : null
       return toolResult(
         {
           ...base,
@@ -314,9 +351,13 @@ export function createMcpHandler(ctx) {
           command_sha256: held.commandSha256,
           expires_at: held.expiresAt,
           execution_mode: held.executionMode,
-          next_step:
-            `已生成审批单 ${held.id}（执行方式 ${held.executionMode}，${held.expiresAt} 过期）。` +
-            `请人工查看 ${held.planPath} 并在控制台批准；批准前 Agent 不得执行该变更。`,
+          approval_mode: held.approvalMode || 'human',
+          ...(fallback ? { ai_fallback: fallback } : {}),
+          next_step: fallback
+            ? `已生成审批单 ${held.id}；AI 审批官未能自动批准（${fallback.join('；')}），已转人工审批。` +
+              `请人工查看 ${held.planPath} 并在控制台批准；批准前 Agent 不得执行该变更。`
+            : `已生成审批单 ${held.id}（执行方式 ${held.executionMode}，${held.expiresAt} 过期）。` +
+              `请人工查看 ${held.planPath} 并在控制台批准；批准前 Agent 不得执行该变更。`,
         },
         true,
       )

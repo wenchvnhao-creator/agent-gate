@@ -4,7 +4,7 @@
  * 数据面（Agent Token）：POST /mcp
  * 审批面（审批人会话）：POST /auth/login、/approvals/:id/{approve,reject,confirm,execute,reapply}、
  *                      GET /approvals、GET /approvals/:id、GET /rollback/:id、POST /rollback/:id/ack
- * 管理面（AGENT_GATE_ADMIN_TOKEN）：GET /approvals、GET /audit
+ * 管理面（AGENT_GATE_ADMIN_TOKEN）：GET /approvals、GET /audit（支持 action/agent_id/rule_id/term/since/until 过滤）
  * 公共：GET /healthz
  * 治理控制台（HTML，M3）：/ui/login、/ui/approvals、/ui/audit、/ui/rollback、/ui/policies
  *
@@ -414,7 +414,18 @@ export function createGateServer(ctx) {
           return sendJson(res, 401, { error: '管理令牌无效' })
         }
         const limit = Number(url.searchParams.get('limit') || '50')
-        return sendJson(res, 200, { events: store.listAudit(limit), chain: store.verifyChain() })
+        // 支持与管理面一致的检索过滤（action / agent_id / rule_id / term / since / until）
+        const filters = {
+          action: url.searchParams.get('action') || '',
+          agentId: url.searchParams.get('agent_id') || '',
+          ruleId: url.searchParams.get('rule_id') || '',
+          term: url.searchParams.get('term') || '',
+          since: url.searchParams.get('since') || '',
+          until: url.searchParams.get('until') || '',
+        }
+        const filtered = Object.values(filters).some(Boolean)
+        const events = filtered ? store.searchAudit({ ...filters, limit }) : store.listAudit(limit)
+        return sendJson(res, 200, { events, chain: store.verifyChain() })
       }
 
       if (path === '/mcp' && req.method === 'POST') {
