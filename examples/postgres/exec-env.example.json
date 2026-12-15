@@ -1,0 +1,3 @@
+{
+  "PGDSN": "postgresql://gateway_user:change-me@db.example.internal:5432/appdb?sslmode=require"
+}

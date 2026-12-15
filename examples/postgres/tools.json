@@ -1,0 +1,39 @@
+{
+  "auto_approve": {
+    "max_hits": 5,
+    "scopes": ["record-only"],
+    "rules": ["G7"]
+  },
+  "tools": {
+    "postgres.execute": {
+      "description": "Execute one PostgreSQL change statement under controlled execution: precheck (hits=N) -> table backup (CSV) -> execute -> verify. DSN comes from server-side env PGDSN, never from agent arguments.",
+      "approval_mode": "human",
+      "execution_mode": "auto",
+      "ttl_sec": 900,
+      "argv": ["bash", "examples/postgres/exec.sh", "{sql}"],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "table": { "type": "string", "description": "Table the statement changes (used for preview/backup)." },
+          "sql": { "type": "string", "description": "Change statement, e.g. UPDATE users SET status='migrated' WHERE status='pending'." },
+          "count_sql": { "type": "string", "description": "Read-only query returning the expected affected row count." },
+          "sample_sql": { "type": "string", "description": "Read-only sample query for the approver preview, e.g. SELECT id,status FROM users WHERE status='pending' LIMIT 5." },
+          "verify_sql": { "type": "string", "description": "Read-only query that must return 0 after the change." },
+          "ticket_id": { "type": "string", "description": "Optional external ticket id." }
+        },
+        "required": ["table", "sql", "count_sql", "sample_sql", "verify_sql"],
+        "additionalProperties": false
+      },
+      "plan": {
+        "precheck": ["bash", "examples/postgres/precheck.sh", "{count_sql}"],
+        "preview": ["bash", "examples/postgres/preview.sh", "{sample_sql}"],
+        "backup": ["bash", "examples/postgres/backup.sh", "{table}", "{__backup_to}"],
+        "backup_to": "{__backup_to}",
+        "verify": ["bash", "examples/postgres/verify.sh", "{verify_sql}"],
+        "expect_hits": "auto",
+        "rollback": "人工在维护窗口执行 bash examples/postgres/rollback.sh <table> <备份 CSV>，并在控制台登记回滚留痕（系统不自动回滚）",
+        "scope": "record-only"
+      }
+    }
+  }
+}

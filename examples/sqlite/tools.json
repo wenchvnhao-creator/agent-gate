@@ -1,0 +1,39 @@
+{
+  "auto_approve": {
+    "max_hits": 5,
+    "scopes": ["record-only"],
+    "rules": ["G7"]
+  },
+  "tools": {
+    "sqlite.execute": {
+      "description": "Execute one SQLite change statement with controlled execution: precheck (hits=N) -> backup -> execute -> verify. Use for demoing a real database adapter.",
+      "approval_mode": "human",
+      "execution_mode": "auto",
+      "ttl_sec": 900,
+      "argv": ["python3", "examples/sqlite/exec.py", "{db}", "{sql}"],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "db": { "type": "string", "description": "SQLite database file path." },
+          "table": { "type": "string", "description": "Table the statement changes (used for backup/preview)." },
+          "sql": { "type": "string", "description": "Change statement, e.g. UPDATE users SET status='migrated' WHERE status='pending'." },
+          "count_sql": { "type": "string", "description": "Read-only query returning the expected affected row count." },
+          "verify_sql": { "type": "string", "description": "Read-only query that must return 0 after the change." },
+          "ticket_id": { "type": "string", "description": "Optional external ticket id." }
+        },
+        "required": ["db", "table", "sql", "count_sql", "verify_sql"],
+        "additionalProperties": false
+      },
+      "plan": {
+        "precheck": ["python3", "examples/sqlite/precheck.py", "{db}", "{count_sql}"],
+        "preview": ["python3", "examples/sqlite/preview.py", "{db}", "{table}"],
+        "backup": ["python3", "examples/sqlite/backup.py", "{db}", "{table}", "{__backup_to}"],
+        "backup_to": "{__backup_to}",
+        "verify": ["python3", "examples/sqlite/verify.py", "{db}", "{verify_sql}"],
+        "expect_hits": "auto",
+        "rollback": "人工执行 python3 examples/sqlite/rollback.py <db> <table> <备份文件>，并在控制台登记回滚留痕（系统不自动回滚）",
+        "scope": "record-only"
+      }
+    }
+  }
+}

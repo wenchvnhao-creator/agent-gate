@@ -10,6 +10,18 @@
 
 > 核心主张：**Agent prepares, human executes, receipt proves.**
 
+```bash
+git clone https://github.com/wenchvnhao-creator/receipt.git
+git clone https://github.com/wenchvnhao-creator/guardrail-kit.git
+git clone https://github.com/wenchvnhao-creator/agent-gate.git
+cd agent-gate && npm run demo    # 打开 http://127.0.0.1:8787（bob / bob-password-123）
+```
+
+![agent-gate 演示](docs/demo.gif)
+
+> 演示自动预置：1 条人工待审批、1 条 **AI 自动批准并闭环**、DDL 拦截、只读放行；
+> 详细步骤见 [docs/quickstart.md](docs/quickstart.md)，接真实数据库见 [docs/database-adapters.md](docs/database-adapters.md)。
+
 ---
 
 ## 一、它解决什么
@@ -134,34 +146,62 @@ Agent ──POST /mcp──▶ 鉴权(Agent Token) ──▶ 策略(guardrail-ki
 
 ## 五、快速开始
 
+### 方式 A：一键演示（推荐先看效果）
+
 ```bash
 cd agent-gate
-cp config/agents.example.json config/agents.json   # 填入真实随机令牌
+npm run demo            # 首次自动初始化 data/demo 并预置演示数据
+# 浏览器打开 http://127.0.0.1:8787
+# 审批人 bob / bob-password-123  ·  管理员令牌 demo-admin-token-9876543210
+# MCP 端点 http://127.0.0.1:8787/mcp  ·  Bearer demo-agent-token-0123456789
+npm run demo -- --reset # 清空演示数据重新开始
+```
+
+Docker 零配置演示（镜像内自带 Python；构建上下文是父目录，需要同级放好 receipt / guardrail-kit）：
+
+```bash
+docker compose -f docker-compose.demo.yml up --build
+```
+
+### 方式 B：正式启动
+
+```bash
+cd agent-gate
+cp config/agents.example.json config/agents.json          # 填入真实随机令牌
+cp config/approvers.example.json config/approvers.json    # 审批人账号（口令请改强）
 export AGENT_GATE_ADMIN_TOKEN="$(openssl rand -hex 32)"
 node src/index.mjs
 ```
 
-健康检查与接入：
+健康检查：
 
 ```bash
-node src/index.mjs --version          # agent-gate 0.2.0
+node src/index.mjs --version          # agent-gate 0.5.0
 curl -s localhost:8787/healthz | jq
-# {"ok":true,"version":"0.2.0","policy_ready":true,"rules_version":"k1.0.0","tools":["db.execute","fs.read"]}
+# {"ok":true,"version":"0.5.0","policy_ready":true,"rules_version":"k1.0.0","tools":["db.execute","fs.read"]}
 ```
 
-MCP 客户端（Claude Code / Cursor / DSH）配置：
+MCP 客户端（Claude Code / Cursor / DSH）配置（控制台「策略与接入」可一键复制）：
 
 ```json
 { "mcpServers": { "gate": { "url": "http://127.0.0.1:8787/mcp",
     "headers": { "Authorization": "Bearer <agent-token>" } } } }
 ```
 
-Docker：
+生产 Docker：
 
 ```bash
 cp .env.example .env && echo "AGENT_GATE_ADMIN_TOKEN=$(openssl rand -hex 32)" > .env
 docker compose up --build
 ```
+
+### 文档导航
+
+| 文档 | 内容 |
+|---|---|
+| [docs/quickstart.md](docs/quickstart.md) | 3 分钟上手：演示 → 控制台 → 接入 Claude Code / Cursor / DSH → dry-run 校准 → 常见问题 |
+| [docs/database-adapters.md](docs/database-adapters.md) | 接真实数据库：适配器契约（预检/预览/备份/回读/执行/回滚）、SQLite 已验证示例、PostgreSQL 模板、MySQL 映射、上线检查清单 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |
 
 ---
 
@@ -183,6 +223,13 @@ docker compose up --build
 | `db.execute` | 执行一条 SQL；带 WHERE 的 DML 触发 `ask` → 生成审批单 |
 | `fs.read` | 只读文件（`allow` 直接转发） |
 
+真实数据库示例（`examples/`，通过 `AGENT_GATE_TOOLS_FILE` 加载）：
+
+| 配置 | 工具 | 说明 |
+|---|---|---|
+| `examples/sqlite/tools.json` | `sqlite.execute` | **已验证**：真实 SQLite 预检/备份/执行/回读 + 回滚脚本 + 端到端测试 |
+| `examples/postgres/tools.json` | `postgres.execute` | PostgreSQL 模板（`psql`；凭据经 `AGENT_GATE_EXEC_ENV_FILE` 注入 `PGDSN`） |
+
 ---
 
 ## 七、配置
@@ -193,6 +240,7 @@ docker compose up --build
 | `AGENT_GATE_DB` | `./data/agent-gate.sqlite` | 中心审计库（SQLite，WAL） |
 | `AGENT_GATE_ADMIN_TOKEN` | 空 | 管理面令牌；**不设置则 `/approvals`、`/audit` 一律 403** |
 | `AGENT_GATE_TOOLS_FILE` | `./config/tools.json` | 下游工具注册表；顶层 `auto_approve` 配置 AI 自动审批条件，工具级 `approval_mode` 选 `human`/`ai` |
+| `AGENT_GATE_DEMO_DIR` | `./data/demo` | `npm run demo` 的隔离演示目录 |
 | `AGENT_GATE_WORKDIR` | agent-gate 根目录 | 下游工具与预检/备份/回读命令的工作目录（相对路径的基准） |
 | `AGENT_GATE_AGENTS_FILE` | `./config/agents.json` | Agent 名单（令牌入库只存 sha256） |
 | `AGENT_GATE_POLICY_MODE` | 空 | `enforce` / `dry-run`；留空时跟随 `guardrail-kit/state/mode.json`（控制台切换），文件缺失默认 `enforce` |
@@ -223,11 +271,11 @@ docker compose up --build
 
 | 组件 | 版本 | 标签 | 说明 |
 |---|---|---|---|
-| **agent-gate** | **v0.4.0** | `v0.4.0` | 本仓库：MCP 网关 + 审批闭环（人工/AI 审批）+ 受控执行 + 治理控制台 |
+| **agent-gate** | **v0.5.0** | `v0.5.0` | 本仓库：MCP 网关 + 审批闭环（人工/AI 审批）+ 受控执行 + 治理控制台 + 一键演示/真实 DB 适配器 |
 | receipt | v1.0.1 | `v1.0.1` | 执行闸门与回执（依赖其 `run` / `plan` / `show --json` 契约与 `--html`） |
 | guardrail-kit | v0.1.8 | `v0.1.8` | 策略判定（依赖其规则表与 `setAuditSink`，需 ≥ v0.1.7） |
 
-**里程碑与版本对照**：M1 → `v0.1.0`；M2 + M2.1 → `v0.1.1`；M3 → `v0.2.0`；M3.1 控制台重设计 → `v0.3.0`；M3.2 审批方式（AI/人工）→ `v0.4.0`；M4 起 → `v0.5.0+`。
+**里程碑与版本对照**：M1 → `v0.1.0`；M2 + M2.1 → `v0.1.1`；M3 → `v0.2.0`；M3.1 控制台重设计 → `v0.3.0`；M3.2 审批方式（AI/人工）→ `v0.4.0`；M3.3 发布就绪（一键演示 + 真实 DB 适配器）→ `v0.5.0`；M4 起 → `v0.6.0+`。
 
 ### 规则
 
@@ -248,7 +296,7 @@ docker compose up --build
 ## 十、测试
 
 ```bash
-node --test test/*.test.mjs     # 79 条：M1 18 + M2 18 + M3 11 + 控制台重设计 9 + AI 审批 8 + 版本/CLI 4 + 单元 11
+node --test test/*.test.mjs     # 82 条：M1 18 + M2 18 + M3 11 + 控制台重设计 9 + AI 审批 8 + SQLite 适配器 3 + 版本/CLI 4 + 单元 11
 npm run version:check           # 版本一致性：package.json / CHANGELOG.md / git 标签
 ```
 
@@ -277,6 +325,9 @@ AI 审批覆盖：条件满足自动批准并受控执行闭环 / 命中数超�
 manual 执行方式转人工 / 范围或规则不匹配转人工 / 未配置 auto_approve fail-closed 转人工 /
 默认人工审批不受影响 / 控制台切换审批方式并标注 AI 审批官 / 沙盒演练在 AI 模式下自动闭环。
 
+真实 SQLite 适配器覆盖：预检 `hits=N` → 批准 → 备份 JSON → 执行 → 回读 0 残留 → HTML 回执 /
+人工回滚脚本还原数据 / 审批后数据漂移被拒（命中数锁定）/ 预检 SQL 写错 fail-closed 不建审批单。
+
 ---
 
 ## 十一、边界
@@ -284,6 +335,7 @@ manual 执行方式转人工 / 范围或规则不匹配转人工 / 未配置 aut
 - 审批人是**简单账号 + 口令**（M4 换 OIDC/SAML）；无 RBAC，审批人可见全部待审批单；
 - AI 审批官是**确定性策略**（`auto_approve` 条件），不是外部 LLM；不自动拒绝，只做「条件满足自动批准 / 否则转人工」；
 - 控制台为服务端渲染（总览 + 审批 + 审计 + 回滚 + 策略 5 个视图），无前端框架、无 WebSocket 推送（8s 轻量轮询）、无移动端专门适配；
+- Docker 构建上下文为父目录，需要同级的 `receipt` / `guardrail-kit`（三仓并列克隆）；`examples/postgres` 为模板、本机未连真实 PG 验证（SQLite 示例已跑通并测试）；
 - 单进程、单库、无多租户；中心审计为 SQLite MVP，存储接口已抽离，可换 PostgreSQL；
 - **不自动回滚**：只提供回滚页、回滚包与版本管理，回滚由人工执行并留痕；
 - `manual` 模式的执行令牌**只在批准页显示一次**，离开页面后需重新申请（不落库明文）。

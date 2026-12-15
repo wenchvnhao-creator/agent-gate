@@ -9,6 +9,32 @@
 - 每次发布：更新本文件顶部 + `package.json` → 全量测试 → 打注释标签 `vX.Y.Z` → `npm run version:check`。
 - 说明：本文件自 v0.2.0 起补录，v0.1.0 / v0.1.1 条目为按 git 提交追溯整理。
 
+## v0.5.0（2026-12-15）· M3.3 发布就绪：一键演示 + 真实数据库适配器 + 文档
+
+### 新增
+
+- **一键演示 `npm run demo`**（`tools/demo.mjs`）：自动初始化隔离演示目录 `data/demo/`（不碰真实配置与内核 state）、
+  启动网关并预置演示数据（1 条人工待审批、1 条 AI 自动批准并闭环、DDL 拦截、只读放行），
+  打印控制台/审批人/管理员/MCP 端点信息；`--reset` 可重置；`AGENT_GATE_DEMO_PORT` 等环境变量可调。
+- **Docker 演示**：`docker-compose.demo.yml`（`docker compose -f docker-compose.demo.yml up --build`），
+  零配置体验；修复 `Dockerfile` 构建上下文路径（`agent-gate/...`）并补充 `examples`/`tools`；
+  生产 compose 补齐 `approvers.json` 挂载与 `AGENT_GATE_EXEC_ENV_FILE` 透传。
+- **真实数据库适配器示例（SQLite，已验证）**：`examples/sqlite/`
+  （`seed.py` / `precheck.py` / `preview.py` / `backup.py` / `exec.py` / `verify.py` / `rollback.py` + `tools.json`），
+  真实执行 `UPDATE`、备份整表 JSON、回读 0 残留、生成回执；新增 3 条端到端测试。
+- **PostgreSQL 模板**：`examples/postgres/`（`bash` + `psql` 六脚本 + `tools.json` + `exec-env.example.json`），
+  凭据经 `AGENT_GATE_EXEC_ENV_FILE` 注入 `PGDSN`。
+- **文档**：`docs/quickstart.md`（3 分钟上手 / 接 Claude Code·Cursor·DSH / dry-run 校准 / FAQ）、
+  `docs/database-adapters.md`（适配器契约、SQLite 走查、PostgreSQL 模板、MySQL 映射、上线检查清单）；
+  `docs/screenshots/` + `docs/demo.gif`；README 增加「3 分钟体验」与文档导航。
+- **发布元数据**：`package.json` 去掉 `private`，补充 `keywords` / `repository` / `homepage` / `bugs` / `files`，
+  可发布到 npm；新增 `npm run demo`。
+- **健壮性**：`start()` 捕获 `listen` 错误（端口占用给出明确提示）。
+
+### 测试
+
+- 79 → **82 条**（新增 SQLite 真实适配器端到端 3 条）。
+
 ## v0.4.0（2026-12-15）· M3.2 审批方式：人工审批 / AI 自动审批
 
 > 补上最初方案中「可定义 AI 自动审批或人工审批」的要求：此前只实现了执行方式（auto/manual/dual），

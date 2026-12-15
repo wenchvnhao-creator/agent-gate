@@ -1,9 +1,16 @@
+# 生产模式：需要同级的 receipt / guardrail-kit 仓库（构建上下文为父目录）。
+# 首次使用：
+#   cp .env.example .env          # 设置 AGENT_GATE_ADMIN_TOKEN
+#   cp config/agents.example.json config/agents.json
+#   cp config/approvers.example.json config/approvers.json
+#   docker compose up --build
+# 想零配置体验演示：docker compose -f docker-compose.demo.yml up --build
 services:
   agent-gate:
     build:
       context: ..
       dockerfile: agent-gate/Dockerfile
-    image: agent-gate:0.1.0
+    image: agent-gate:0.5.0
     ports:
       - "8787:8787"
     environment:
@@ -12,7 +19,10 @@ services:
       AGENT_GATE_ADMIN_TOKEN: "${AGENT_GATE_ADMIN_TOKEN:?请在 .env 里设置管理令牌}"
       AGENT_GATE_POLICY_MODE: "enforce"
       AGENT_GATE_APPROVAL_TTL_SEC: "900"
+      AGENT_GATE_APPROVERS_FILE: "/data/approvers.json"
+      AGENT_GATE_EXEC_ENV_FILE: "${AGENT_GATE_EXEC_ENV_FILE:-}"
     volumes:
       - ./data:/data
       - ./config/agents.json:/data/agents.json:ro
+      - ./config/approvers.json:/data/approvers.json:ro
     restart: unless-stopped

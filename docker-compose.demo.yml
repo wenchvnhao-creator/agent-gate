@@ -1,0 +1,25 @@
+# 零配置演示：一条命令启动，自动初始化演示数据（人工待审批 + AI 自动批准 + 拦截/放行），
+# 不需要真实数据库，也不会碰你的真实配置。
+#   docker compose -f docker-compose.demo.yml up --build
+# 然后打开 http://127.0.0.1:8787（bob / bob-password-123）
+services:
+  agent-gate-demo:
+    build:
+      context: ..
+      dockerfile: agent-gate/Dockerfile
+    image: agent-gate-demo:0.5.0
+    ports:
+      - "8787:8787"
+    environment:
+      AGENT_GATE_HOST: "0.0.0.0"
+      AGENT_GATE_PORT: "8787"
+      AGENT_GATE_DEMO_DIR: "/data/demo"
+      AGENT_GATE_ADMIN_TOKEN: "demo-admin-token-9876543210"
+      AGENT_GATE_EXEC_ENV_FILE: "/data/demo/exec-env.json"
+      GUARDRAIL_HOME: "/opt/guardrail-kit"
+      RECEIPT_CLI: "/opt/receipt/cli.py"
+      RECEIPT_CWD: "/opt/receipt"
+    volumes:
+      - ./data:/data
+    command: ["node", "tools/demo.mjs"]
+    restart: "no"

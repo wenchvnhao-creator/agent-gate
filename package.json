@@ -1,15 +1,47 @@
 {
   "name": "agent-gate",
-  "version": "0.4.0",
-  "description": "MCP security gateway: authenticate agents, enforce guardrail-kit policy, hold risky calls for human approval, and audit everything in an append-only hash-chained store.",
+  "version": "0.5.0",
+  "description": "MCP security gateway for AI coding agents: guardrail policy, human/AI approval, controlled execution with receipts, append-only hash-chained audit, and a built-in governance console.",
+  "keywords": [
+    "mcp",
+    "ai-agents",
+    "security",
+    "governance",
+    "approval",
+    "audit",
+    "hash-chain",
+    "claude-code",
+    "cursor",
+    "guardrail"
+  ],
+  "homepage": "https://github.com/wenchvnhao-creator/agent-gate#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wenchvnhao-creator/agent-gate.git"
+  },
+  "bugs": {
+    "url": "https://github.com/wenchvnhao-creator/agent-gate/issues"
+  },
   "type": "module",
   "license": "Apache-2.0",
-  "private": true,
   "engines": {
     "node": ">=22.5.0"
   },
+  "files": [
+    "src",
+    "config",
+    "adapters",
+    "examples",
+    "tools",
+    "docs",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "scripts": {
     "start": "node src/index.mjs",
+    "demo": "node tools/demo.mjs",
     "test": "node --test test/*.test.mjs",
     "version:check": "node tools/version_check.mjs"
   }

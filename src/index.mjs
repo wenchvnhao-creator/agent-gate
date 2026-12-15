@@ -85,7 +85,14 @@ export async function start(overrides = {}) {
   const policies = seedToolPolicies(store, registry)
   const ctx = { cfg, store, registry, policy, version: VERSION }
   const server = createGateServer(ctx)
-  await new Promise((resolve) => server.listen(cfg.port, cfg.host, resolve))
+  await new Promise((resolve, reject) => {
+    const onError = (err) => reject(err)
+    server.once('error', onError)
+    server.listen(cfg.port, cfg.host, () => {
+      server.removeListener('error', onError)
+      resolve()
+    })
+  })
   const address = server.address()
   return {
     ctx,
