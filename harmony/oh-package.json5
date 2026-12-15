@@ -1,0 +1,6 @@
+{
+  "modelVersion": "5.0.0",
+  "description": "agent-gate HarmonyOS PC shell (ArkTS + ArkWeb)",
+  "dependencies": {},
+  "devDependencies": {}
+}

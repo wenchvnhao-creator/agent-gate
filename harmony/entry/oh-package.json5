@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "0.6.0",
+  "description": "agent-gate governance console shell for HarmonyOS PC",
+  "main": "",
+  "author": "wenchvnhao",
+  "license": "Apache-2.0",
+  "dependencies": {}
+}

@@ -9,6 +9,33 @@
 - 每次发布：更新本文件顶部 + `package.json` → 全量测试 → 打注释标签 `vX.Y.Z` → `npm run version:check`。
 - 说明：本文件自 v0.2.0 起补录，v0.1.0 / v0.1.1 条目为按 git 提交追溯整理。
 
+## v0.6.0（2026-12-15）· M3.4 鸿蒙 PC 端：PWA 桌面体验 + ArkTS/ArkWeb 原生壳工程
+
+### 新增
+
+- **控制台 PWA**（鸿蒙 PC / 桌面浏览器可用）：
+  - `manifest.webmanifest`：`standalone`、主题色、192/512 图标、**快捷方式**（审批收件箱 / 审计 / 回滚）；
+  - `sw.js`：版本化缓存，**只缓存静态资源**（CSS/JS/图标/manifest），页面/审批/审计/回执/`/mcp` 绝不缓存；离线导航返回纯静态提示页；
+  - Favicon、`theme-color`（浅/深）、`apple-touch-icon`、图标资源（`src/assets/`）。
+- **桌面端体验**：快捷键 `g` 总览 · `a` 审批 · `u` 审计 · `r` 回滚 · `p` 策略 · `t` 主题 · `?` 帮助；
+  标签页/任务栏标题显示待审批数 `(N)`；`@media print` 打印样式（审批单/回滚包可打印或另存 PDF）。
+- **鸿蒙 PC 原生壳工程** `harmony/`（DevEco Studio，Stage 模型，API 12+）：
+  - ArkTS + ArkWeb：原生窗口工具栏（后退/前进/刷新/主页/在系统浏览器打开/设置）、首次服务器地址配置与本地持久化、
+    加载态/错误兜底、仅 `ohos.permission.INTERNET` 权限、`deviceTypes: ["2in1", "tablet"]`；
+  - 业务界面复用网关控制台，不在 App 内保存审批/审计数据或生产凭据；
+  - 包名 `com.wenchvnhao.agentgate`，图标复用品牌资产。
+- **文档**：`docs/harmonyos-pc.md`（形态对比、PWA 使用、DevEco 构建与签名、HTTP/HTTPS 注意、AppGallery 上架注意与审核风险、
+  鸿蒙 PC 验收清单、已知待验证项）与 `harmony/README.md`；README / quickstart 增加鸿蒙 PC 章节。
+
+### 说明
+
+- 本机无 DevEco Studio / HarmonyOS SDK / 鸿蒙 PC 真机：**`harmony/` 工程未编译、未真机验证**，首次打开可能需按 SDK 版本微调构建配置；
+  PWA 部分已由自动化测试覆盖（4 条）。
+
+### 测试
+
+- 82 → **86 条**（新增 PWA / 鸿蒙 PC 4 条）。
+
 ## v0.5.0（2026-12-15）· M3.3 发布就绪：一键演示 + 真实数据库适配器 + 文档
 
 ### 新增

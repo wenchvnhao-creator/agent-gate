@@ -562,6 +562,12 @@ export function layout({
 <meta name="csrf" content="${esc(csrf || '')}">
 <title>${esc(title)} · agent-gate</title>
 <link rel="icon" type="image/svg+xml" href="/ui/static/logo.svg">
+<link rel="manifest" href="/ui/manifest.webmanifest">
+<meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0D11" media="(prefers-color-scheme: dark)">
+<meta name="application-name" content="agent-gate">
+<link rel="apple-touch-icon" href="/ui/static/icon-192.png">
+
 <script src="/ui/static/theme.js"></script>
 <link rel="stylesheet" href="/ui/static/app.css">
 </head>
@@ -593,7 +599,7 @@ export function layout({
     <main class="content" id="live-root" data-pending="${pending}" data-page="${esc(page)}">
       ${flashHtml(flash)}
       ${body}
-      <div class="footer-note">agent-gate${shell.version ? ' v' + esc(shell.version) : ''} · 所有成员动作写入只追加哈希链审计 · 系统不自动回滚</div>
+      <div class="footer-note">agent-gate${shell.version ? ' v' + esc(shell.version) : ''} · 所有成员动作写入只追加哈希链审计 · 系统不自动回滚<br>桌面快捷键：<code>g</code> 总览 · <code>a</code> 审批 · <code>u</code> 审计 · <code>r</code> 回滚 · <code>p</code> 策略 · <code>t</code> 主题 · <code>?</code> 帮助</div>
     </main>
   </div>
 </div>
@@ -613,6 +619,12 @@ export function pageLogin({ error = '', tab = 'approver', version = '' } = {}) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · agent-gate</title>
 <link rel="icon" type="image/svg+xml" href="/ui/static/logo.svg">
+<link rel="manifest" href="/ui/manifest.webmanifest">
+<meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0D11" media="(prefers-color-scheme: dark)">
+<meta name="application-name" content="agent-gate">
+<link rel="apple-touch-icon" href="/ui/static/icon-192.png">
+
 <script src="/ui/static/theme.js"></script>
 <link rel="stylesheet" href="/ui/static/app.css">
 </head>
@@ -1681,6 +1693,9 @@ export function pageError({ status = 400, message = '请求无法处理' }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · agent-gate</title>
+<link rel="manifest" href="/ui/manifest.webmanifest">
+<meta name="theme-color" content="#0B0D11">
+<link rel="icon" type="image/svg+xml" href="/ui/static/logo.svg">
 <script src="/ui/static/theme.js"></script>
 <link rel="stylesheet" href="/ui/static/app.css">
 </head>

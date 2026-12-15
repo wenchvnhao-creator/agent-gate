@@ -134,6 +134,10 @@ AI 自动审批条件（`config/tools.json` 顶层 `auto_approve`，缺省 = 不
 - 回滚包下载需 `?confirm=yes` 二次确认；回滚留痕写入只追加审计；
 - `/ui/api/summary`（轮询摘要）与 `/ui/api/sandbox`（沙盒演练）均要求会话 + CSRF。
 
+**鸿蒙 PC / 桌面客户端**：控制台已提供 PWA 能力（`manifest.webmanifest` + Service Worker 只缓存静态资源、192/512 图标、
+快捷方式、标题待审批计数、桌面快捷键 `g/a/u/r/p/t/?`、打印样式）；同时提供 **ArkTS + ArkWeb 原生鸿蒙 PC 壳工程**
+[`harmony/`](harmony)（DevEco Studio 构建，可上架华为应用市场）。详见 [docs/harmonyos-pc.md](docs/harmonyos-pc.md)。
+
 > 策略模式优先级：`AGENT_GATE_POLICY_MODE`（显式环境变量）> `guardrail-kit/state/mode.json`（控制台切换）> 默认 `enforce`。
 > 用环境变量固定模式时，控制台会拒绝切换并提示。
 
@@ -209,6 +213,7 @@ docker compose up --build
 |---|---|
 | [docs/quickstart.md](docs/quickstart.md) | 3 分钟上手：演示 → 控制台 → 接入 Claude Code / Cursor / DSH → dry-run 校准 → 常见问题 |
 | [docs/database-adapters.md](docs/database-adapters.md) | 接真实数据库：适配器契约（预检/预览/备份/回读/执行/回滚）、SQLite 已验证示例、PostgreSQL 模板、MySQL 映射、上线检查清单 |
+| [docs/harmonyos-pc.md](docs/harmonyos-pc.md) | 鸿蒙 PC 端：浏览器/PWA 使用、原生 ArkTS+ArkWeb 壳工程构建与上架、验收清单 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |
 
 ---
@@ -279,11 +284,11 @@ docker compose up --build
 
 | 组件 | 版本 | 标签 | 说明 |
 |---|---|---|---|
-| **agent-gate** | **v0.5.0** | `v0.5.0` | 本仓库：MCP 网关 + 审批闭环（人工/AI 审批）+ 受控执行 + 治理控制台 + 一键演示/真实 DB 适配器 |
+| **agent-gate** | **v0.6.0** | `v0.6.0` | 本仓库：MCP 网关 + 审批闭环（人工/AI 审批）+ 受控执行 + 治理控制台 + 一键演示/真实 DB 适配器 + 鸿蒙 PC 端（PWA + ArkTS 壳工程） |
 | receipt | v1.0.1 | `v1.0.1` | 执行闸门与回执（依赖其 `run` / `plan` / `show --json` 契约与 `--html`） |
 | guardrail-kit | v0.1.8 | `v0.1.8` | 策略判定（依赖其规则表与 `setAuditSink`，需 ≥ v0.1.7） |
 
-**里程碑与版本对照**：M1 → `v0.1.0`；M2 + M2.1 → `v0.1.1`；M3 → `v0.2.0`；M3.1 控制台重设计 → `v0.3.0`；M3.2 审批方式（AI/人工）→ `v0.4.0`；M3.3 发布就绪（一键演示 + 真实 DB 适配器）→ `v0.5.0`；M4 起 → `v0.6.0+`。
+**里程碑与版本对照**：M1 → `v0.1.0`；M2 + M2.1 → `v0.1.1`；M3 → `v0.2.0`；M3.1 控制台重设计 → `v0.3.0`；M3.2 审批方式（AI/人工）→ `v0.4.0`；M3.3 发布就绪 → `v0.5.0`；M3.4 鸿蒙 PC 端（PWA + 原生壳工程）→ `v0.6.0`；M4 起 → `v0.7.0+`。
 
 ### 规则
 
@@ -304,7 +309,7 @@ docker compose up --build
 ## 十、测试
 
 ```bash
-node --test test/*.test.mjs     # 82 条：M1 18 + M2 18 + M3 11 + 控制台重设计 9 + AI 审批 8 + SQLite 适配器 3 + 版本/CLI 4 + 单元 11
+node --test test/*.test.mjs     # 86 条：M1 18 + M2 18 + M3 11 + 控制台重设计 9 + AI 审批 8 + SQLite 适配器 3 + PWA/鸿蒙 PC 4 + 版本/CLI 4 + 单元 11
 npm run version:check           # 版本一致性：package.json / CHANGELOG.md / git 标签
 ```
 
@@ -336,6 +341,9 @@ manual 执行方式转人工 / 范围或规则不匹配转人工 / 未配置 aut
 真实 SQLite 适配器覆盖：预检 `hits=N` → 批准 → 备份 JSON → 执行 → 回读 0 残留 → HTML 回执 /
 人工回滚脚本还原数据 / 审批后数据漂移被拒（命中数锁定）/ 预检 SQL 写错 fail-closed 不建审批单。
 
+PWA / 鸿蒙 PC 覆盖：manifest 字段/图标可访问/快捷方式 / Service Worker 版本化缓存且只缓存静态资源与离线提示页 /
+HTML 的 manifest·theme-color·apple-touch-icon 接入 / 快捷键·SW 注册·打印样式·图标资源。
+
 ---
 
 ## 十一、边界
@@ -344,6 +352,7 @@ manual 执行方式转人工 / 范围或规则不匹配转人工 / 未配置 aut
 - AI 审批官是**确定性策略**（`auto_approve` 条件），不是外部 LLM；不自动拒绝，只做「条件满足自动批准 / 否则转人工」；
 - 控制台为服务端渲染（总览 + 审批 + 审计 + 回滚 + 策略 5 个视图），无前端框架、无 WebSocket 推送（8s 轻量轮询）、无移动端专门适配；
 - Docker 构建上下文为父目录，需要同级的 `receipt` / `guardrail-kit`（三仓并列克隆）；`examples/postgres` 为模板、本机未连真实 PG 验证（SQLite 示例已跑通并测试）；
+- 鸿蒙 PC 原生壳工程 `harmony/` 按 API 12+ 编写，**提交时本机无 DevEco/HarmonyOS SDK/真机，未编译与真机验证**；PWA 能力已自动化测试；鸿蒙 PC 验收清单见 docs/harmonyos-pc.md；
 - 单进程、单库、无多租户；中心审计为 SQLite MVP，存储接口已抽离，可换 PostgreSQL；
 - **不自动回滚**：只提供回滚页、回滚包与版本管理，回滚由人工执行并留痕；
 - `manual` 模式的执行令牌**只在批准页显示一次**，离开页面后需重新申请（不落库明文）。

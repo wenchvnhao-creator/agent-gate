@@ -654,3 +654,14 @@ details.card-drawer .drawer-body { padding: 0 14px 14px; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ── 打印（桌面端：打印审批单 / 回滚包 / 审计）───────────── */
+@media print {
+  body { background: #fff; }
+  .sidebar, .topbar, .footer-note, .toast-wrap, .decision .d-foot, .page-head .row, .copy-btn { display: none !important; }
+  .app { display: block; }
+  .content { max-width: none; padding: 0; }
+  .card, .decision, .story, .stepper { box-shadow: none !important; break-inside: avoid; }
+  .decision { position: static; }
+  a { color: inherit; text-decoration: none; }
+}

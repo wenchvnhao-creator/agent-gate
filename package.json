@@ -1,6 +1,6 @@
 {
   "name": "agent-gate",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "MCP security gateway for AI coding agents: guardrail policy, human/AI approval, controlled execution with receipts, append-only hash-chained audit, and a built-in governance console.",
   "keywords": [
     "mcp",

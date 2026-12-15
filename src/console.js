@@ -170,10 +170,17 @@
       })
   })
 
+  // ── 标题：待审批数（桌面标签页/任务栏一眼可见）─────────
+  function updateTitle(pending) {
+    var base = document.title.replace(/^\(\d+\)\s*/, '')
+    document.title = pending > 0 ? '(' + pending + ') ' + base : base
+  }
+
   // ── 顶部/首页数字轻量轮询 ───────────────────────────────
   var liveRoot = $('#live-root')
   if (liveRoot && window.fetch) {
     var initialPending = parseInt(liveRoot.getAttribute('data-pending') || '-1', 10)
+    if (initialPending >= 0) updateTitle(initialPending)
     setInterval(function () {
       if (document.hidden) return
       fetch('/ui/api/summary', { headers: { accept: 'application/json' } })
@@ -184,11 +191,43 @@
             var key = el.getAttribute('data-live')
             if (s[key] !== undefined) el.textContent = s[key]
           })
+          if (typeof s.pending === 'number') updateTitle(s.pending)
           if (initialPending >= 0 && s.pending > initialPending && liveRoot.getAttribute('data-page') === 'dashboard') {
             window.location.reload()
           }
         })
         .catch(function () {})
     }, 8000)
+  }
+
+  // ── 桌面快捷键（g 总览 / a 审批 / u 审计 / r 回滚 / p 策略 / t 主题 / ? 帮助）──
+  if (liveRoot) {
+    document.addEventListener('keydown', function (e) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
+      var t = e.target
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      var key = e.key
+      if (key === '?') {
+        toast('快捷键：g 总览 · a 审批 · u 审计 · r 回滚 · p 策略 · t 主题', '')
+        return
+      }
+      if (key === 't') {
+        var btn = $('[data-theme-toggle]')
+        if (btn) btn.click()
+        return
+      }
+      var map = { g: '/ui/', a: '/ui/approvals', u: '/ui/audit', r: '/ui/rollback', p: '/ui/policies' }
+      if (map[key]) {
+        e.preventDefault()
+        if (window.location.pathname !== map[key]) window.location.href = map[key]
+      }
+    })
+  }
+
+  // ── PWA：注册 Service Worker（仅静态资源缓存；页面/审批/审计不缓存）──
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/ui/sw.js', { scope: '/ui/' }).catch(function () {})
+    })
   }
 })()

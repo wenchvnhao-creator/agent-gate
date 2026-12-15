@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141418"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="48" y1="32" x2="208" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6E6C2"/>
+      <stop offset="50%" stop-color="#D4AF6A"/>
+      <stop offset="100%" stop-color="#9A7432"/>
+    </linearGradient>
+    <linearGradient id="silver" x1="56" y1="48" x2="180" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="65%" stop-color="#CBD5E1"/>
+      <stop offset="100%" stop-color="#64748B"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 极简玄黑圆角底，细金微边 -->
+  <rect x="6" y="6" width="244" height="244" rx="54" fill="url(#bg)"/>
+  <rect x="7" y="7" width="242" height="242" rx="53" stroke="url(#gold)" stroke-opacity="0.28" stroke-width="1.5"/>
+
+  <!-- ══ 东方极简雕塑符号：侧身持盾镇门卫士（贝塞尔流畅剪影 + 负空间） ══ -->
+
+  <!-- 1. 飘逸盔缨（一笔书法飞白弧线，点出东方武士气韵） -->
+  <path d="M108 42 C124 30 148 32 162 46 C146 42 132 45 120 55 C114 50 110 46 108 42 Z"
+        fill="#C83E3B"/>
+
+  <!-- 2. 战盔与面甲剪影（利落弧顶，无卡通五官，纯负空间雕塑感） -->
+  <path d="M80 76 C84 56 100 46 118 46 C130 46 140 52 146 62 L134 72 C126 66 116 64 104 66 L80 76 Z"
+        fill="url(#silver)"/>
+  <!-- 面甲下颌线（极简留白） -->
+  <path d="M90 80 C94 94 106 102 120 100 C128 99 135 94 139 86"
+        stroke="url(#gold)" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- 3. 披风与肩甲（大刀阔斧的太极流线，托起整个身姿） -->
+  <path d="M56 206 C58 152 68 122 96 110 C106 106 116 106 124 108 L108 206 C88 206 70 206 56 206 Z"
+        fill="url(#silver)" opacity="0.92"/>
+  <!-- 肩甲一抹鎏金飞弧 -->
+  <path d="M68 134 C82 118 98 112 116 110"
+        stroke="url(#gold)" stroke-width="5.5" stroke-linecap="round"/>
+
+  <!-- 4. 中式弧面立盾（修长挺拔，与人物披风形成优雅正负形对峙） -->
+  <path d="M132 106 C154 102 178 106 196 116 C198 156 190 190 162 214 C134 196 124 162 126 116 C126 110 128 107 132 106 Z"
+        fill="#111218" stroke="url(#gold)" stroke-width="6.5" stroke-linejoin="round"/>
+  <!-- 盾脊中轴线（中式古盾中脊，克制极细） -->
+  <path d="M162 118 V200" stroke="url(#gold)" stroke-width="2" stroke-opacity="0.45" stroke-linecap="round"/>
+  <!-- 盾面极简云门纹（对称双弧，隐喻 Gate 闸门） -->
+  <path d="M142 138 C142 130 150 126 162 126 C174 126 182 130 182 138 V164 C182 176 173 186 162 192 C151 186 142 176 142 164 Z"
+        stroke="url(#gold)" stroke-width="2.5" stroke-opacity="0.72"/>
+  <!-- 盾心朱砂方印（极小点睛：Receipt 印信） -->
+  <rect x="155" y="150" width="14" height="14" rx="2.5" fill="#C83E3B"/>
+</svg>

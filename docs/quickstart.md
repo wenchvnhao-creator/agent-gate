@@ -100,6 +100,12 @@ curl -s http://127.0.0.1:8787/mcp \
 - PostgreSQL 模板：[`examples/postgres`](../examples/postgres)；
 - 改 `AGENT_GATE_TOOLS_FILE` 指向你的 `tools.json`，用 `AGENT_GATE_EXEC_ENV_FILE` 注入数据库凭据（绝不放进 Agent 参数）。
 
+## 4.5 鸿蒙 PC / 桌面客户端
+
+- **鸿蒙 PC 浏览器 + PWA**：直接打开控制台；支持「添加到桌面」后独立窗口打开，桌面快捷键 `g/a/u/r/p/t/?`，标题显示待审批数，支持打印；
+- **原生鸿蒙 PC 壳应用**：见 [`docs/harmonyos-pc.md`](harmonyos-pc.md) 与 [`harmony/`](../harmony)（ArkTS + ArkWeb，DevEco Studio 构建，可上架华为应用市场）；
+- 详细步骤、HTTP/HTTPS 注意、验收清单都在 [`docs/harmonyos-pc.md`](harmonyos-pc.md)。
+
 ## 5. 从 dry-run 到 enforce
 
 1. 管理员 → 策略与接入 → 切到 **dry-run**（命中只记审计、不拦截）；

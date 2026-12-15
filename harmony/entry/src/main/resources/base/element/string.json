@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "agent-gate 治理控制台（鸿蒙 PC 壳应用）"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "MCP 安全网关治理控制台：审批、审计、回滚与策略"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "agent-gate"
+    }
+  ]
+}

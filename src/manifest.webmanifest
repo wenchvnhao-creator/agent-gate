@@ -1,0 +1,44 @@
+{
+  "name": "agent-gate 治理控制台",
+  "short_name": "agent-gate",
+  "description": "MCP 安全网关治理控制台：审批收件箱、审计时间线、回滚快照、策略与接入。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "/ui/",
+  "scope": "/ui/",
+  "id": "/ui/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#0B0D11",
+  "theme_color": "#0B0D11",
+  "categories": ["developer", "productivity", "utilities"],
+  "icons": [
+    { "src": "/ui/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/ui/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/ui/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "审批收件箱",
+      "short_name": "审批",
+      "description": "查看待审批的高危变更",
+      "url": "/ui/approvals?status=pending",
+      "icons": [{ "src": "/ui/static/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "审计与时间线",
+      "short_name": "审计",
+      "description": "查看变更故事与哈希链",
+      "url": "/ui/audit",
+      "icons": [{ "src": "/ui/static/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "回滚与快照",
+      "short_name": "回滚",
+      "description": "查看备份版本与人工回滚步骤",
+      "url": "/ui/rollback",
+      "icons": [{ "src": "/ui/static/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

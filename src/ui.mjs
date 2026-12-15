@@ -24,10 +24,18 @@ const CSP =
   "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 const STATIC_FILES = {
-  '/ui/static/app.css': { file: 'console.css', type: 'text/css; charset=utf-8' },
-  '/ui/static/app.js': { file: 'console.js', type: 'application/javascript; charset=utf-8' },
-  '/ui/static/theme.js': { file: 'theme.js', type: 'application/javascript; charset=utf-8' },
-  '/ui/static/logo.svg': { file: '../docs/brand/logo-mark.svg', type: 'image/svg+xml; charset=utf-8' },
+  '/ui/static/app.css': { path: 'src/console.css', type: 'text/css; charset=utf-8' },
+  '/ui/static/app.js': { path: 'src/console.js', type: 'application/javascript; charset=utf-8' },
+  '/ui/static/theme.js': { path: 'src/theme.js', type: 'application/javascript; charset=utf-8' },
+  '/ui/static/logo.svg': { path: 'src/assets/logo.svg', type: 'image/svg+xml; charset=utf-8' },
+  '/ui/static/icon-192.png': { path: 'src/assets/icon-192.png', type: 'image/png' },
+  '/ui/static/icon-512.png': { path: 'src/assets/icon-512.png', type: 'image/png' },
+  '/ui/manifest.webmanifest': { path: 'src/manifest.webmanifest', type: 'application/manifest+json; charset=utf-8' },
+  '/ui/sw.js': {
+    path: 'src/sw.js',
+    type: 'application/javascript; charset=utf-8',
+    transform: (text, context) => text.replace('__AG_VERSION__', (context && context.version) || 'dev'),
+  },
 }
 
 function parseCookies(req) {
@@ -318,11 +326,14 @@ export function createUiHandler(ctx, actions) {
     // ── 静态资源 ────────────────────────────────────────────
     if (method === 'GET' && STATIC_FILES[path]) {
       const meta = STATIC_FILES[path]
-      const content = readFileSync(join(ROOT, 'src', meta.file))
+      let content = readFileSync(join(ROOT, meta.path))
+      if (meta.transform) content = Buffer.from(meta.transform(content.toString('utf8'), ctx), 'utf8')
       res.writeHead(200, {
         'content-type': meta.type,
         'cache-control': 'no-cache',
         'content-security-policy': CSP,
+        'x-content-type-options': 'nosniff',
+        'service-worker-allowed': '/ui/',
       })
       return res.end(content)
     }
